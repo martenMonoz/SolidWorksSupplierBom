@@ -303,7 +303,10 @@ namespace SupplierBom.UI
                 supplier.Items.Clear();
                 export.Enabled = false;
                 heading.Text = "Stuklijst per leverancier";
-                status.Text = "Open een opgeslagen samenstelling en klik op Vernieuwen.";
+                status.Text = document != null && document.GetType() == (int)swDocumentTypes_e.swDocPART
+                    ? "Je zit in een part. Leverancier en artikelnummer worden bij het openen automatisch ingevuld " +
+                      "vanuit de bestandsnaam; of klik op Invullen vanuit bestandsnaam.\nOpen een samenstelling voor de stuklijst."
+                    : "Open een opgeslagen samenstelling en klik op Vernieuwen.";
             }
             catch (Exception error) { ShowError(error.Message); }
         }

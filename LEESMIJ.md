@@ -1,6 +1,6 @@
 # SOLIDWORKS 2024: stuklijst per leverancier
 
-Versie 0.6.2 — C#-broncode voor een SOLIDWORKS 2024-add-in op Windows x64, met Top-level only, Parts only en Indented, instelbare kolommen, automatisch invullen van leverancier en artikelnummer vanuit de bestandsnaam, Monoz Task Pane-icoon en Google Sheets-export.
+Versie 0.7.0 — C#-broncode voor een SOLIDWORKS 2024-add-in op Windows x64, met Top-level only, Parts only en Indented, instelbare kolommen, automatisch invullen van leverancier en artikelnummer vanuit de bestandsnaam, Monoz Task Pane-icoon en Google Sheets-export.
 
 **Snel installeren:** pak de ZIP uit en dubbelklik op **INSTALLEREN.cmd**. Dat bouwt, test, installeert en zet automatisch laden aan. Zie **SNELSTART-2024.md**. De handmatige route hieronder blijft beschikbaar.
 
@@ -146,6 +146,15 @@ Kies een van de drie BOM-types zoals beschreven bij **BOM-type kiezen**. De leve
 Onderdrukte componenten en **Exclude from BOM** worden overgeslagen, inclusief hun onderliggende tak. Envelope-componenten tellen alleen mee als je dat inschakelt. Verborgen maar geladen onderdelen tellen wel mee.
 
 De telling betreft **componentinstanties in stuks**. Dit is een eigen leveranciersstuklijst op basis van de samenstellingsstructuur. Tekening-BOM-opmaak, Hide/Promote-instellingen van bestaande BOM-tabellen, alternatieve BOM-eenheden, laslijsten, plaatwerklengtes, PDM-gegevens en component-specifieke leveranciersoverrides worden niet verwerkt.
+
+## Nieuw in 0.7.0
+
+- **Custom Properties automatisch invullen in een part.** Open of activeer je een part of assembly met een naam als `Blum-71B3550`, en staat de leverancier in de lijst bij **Instellingen > Leveranciers**? Dan vult de plugin direct de lege velden **Leverancier** en **Artikelnummer** in de Custom Properties (algemeen, op documentniveau). In de statusbalk van SOLIDWORKS staat wat er is ingevuld.
+  - Bestaande waarden worden nooit overschreven. Alleen-lezen en niet-uitgecheckte bestanden worden overgeslagen.
+  - Het bestand wordt **niet** automatisch opgeslagen; sla het zelf op (Ctrl+S) om de waarden te bewaren.
+  - Per SOLIDWORKS-sessie gebeurt dit één keer per bestand. Maak je een veld bewust leeg, dan blijft het die sessie leeg.
+  - Uitzetten: **Instellingen > Leveranciers > Custom Properties automatisch invullen bij het openen van een part of assembly**.
+- De knop **Invullen vanuit bestandsnaam** werkt nu ook in een part: dan wordt alleen dat bestand ingevuld. In een samenstelling blijven alle onderdelen worden meegenomen.
 
 ## Nieuw in 0.6.2
 

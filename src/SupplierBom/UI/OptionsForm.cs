@@ -27,6 +27,10 @@ namespace SupplierBom.UI
         {
             Text = "Leverancier en artikelnummer automatisch invullen vanuit de bestandsnaam", AutoSize = true
         };
+        private readonly CheckBox fillOnOpen = new CheckBox
+        {
+            Text = "Custom Properties automatisch invullen bij het openen van een part of assembly", AutoSize = true
+        };
         private readonly ListBox knownSuppliers = new ListBox
         {
             Dock = DockStyle.Fill, IntegralHeight = false, Sorted = true, SelectionMode = SelectionMode.MultiExtended
@@ -53,6 +57,7 @@ namespace SupplierBom.UI
             envelopes.Checked = current.Bom.IncludeEnvelopes;
             credentials.Text = current.GoogleClientFile;
             fillFromName.Checked = current.Bom.FillFromFileName;
+            fillOnOpen.Checked = current.Bom.FillPropertiesOnOpen;
             foreach (string name in FileNameRule.Clean(current.Bom.KnownSuppliers)) knownSuppliers.Items.Add(name);
             current.ValidateDisplayColumns();
             foreach (string name in current.DisplayColumns) columns.Items.Add(name, true);
@@ -131,6 +136,7 @@ namespace SupplierBom.UI
                             DescriptionProperties = description.Text, MaterialProperties = material.Text,
                             Type = (BomType)bomType.SelectedIndex, IncludeEnvelopes = envelopes.Checked,
                             FillFromFileName = fillFromName.Checked,
+                            FillPropertiesOnOpen = fillOnOpen.Checked,
                             KnownSuppliers = knownSuppliers.Items.Cast<string>().ToArray()
                         }
                     };
@@ -191,9 +197,10 @@ namespace SupplierBom.UI
             var page = new TabPage("Leveranciers");
             var layout = new TableLayoutPanel
             {
-                Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 5
+                Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 6
             };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -206,19 +213,21 @@ namespace SupplierBom.UI
                     "Ingevulde Custom Properties gaan altijd voor. Hoofdletters maken niet uit.",
                 AutoSize = true, Margin = new Padding(0, 0, 0, 10)
             }, 0, 0);
-            fillFromName.Margin = new Padding(0, 0, 0, 10);
+            fillFromName.Margin = new Padding(0, 0, 0, 4);
             layout.Controls.Add(fillFromName, 0, 1);
+            fillOnOpen.Margin = new Padding(0, 0, 0, 10);
+            layout.Controls.Add(fillOnOpen, 0, 2);
             var addRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
             var add = new Button { Text = "Toevoegen", AutoSize = true };
             addRow.Controls.Add(new Label { Text = "Leverancier:", AutoSize = true, Margin = new Padding(0, 7, 6, 0) });
             addRow.Controls.Add(newSupplier);
             addRow.Controls.Add(add);
-            layout.Controls.Add(addRow, 0, 2);
-            layout.Controls.Add(knownSuppliers, 0, 3);
+            layout.Controls.Add(addRow, 0, 3);
+            layout.Controls.Add(knownSuppliers, 0, 4);
             var remove = new Button { Text = "Verwijderen", AutoSize = true };
             var removeRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
             removeRow.Controls.Add(remove);
-            layout.Controls.Add(removeRow, 0, 4);
+            layout.Controls.Add(removeRow, 0, 5);
             add.Click += delegate { AddSupplier(); };
             newSupplier.KeyDown += (sender, e) =>
             {

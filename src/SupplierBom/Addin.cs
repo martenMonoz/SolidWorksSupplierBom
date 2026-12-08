@@ -7,6 +7,7 @@ using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 using SolidWorks.Interop.swpublished;
 using SupplierBom.Infrastructure;
+using SupplierBom.SolidWorks;
 using SupplierBom.UI;
 
 namespace SupplierBom
@@ -38,6 +39,7 @@ namespace SupplierBom
         private BomForm window;
         private TaskpaneView taskPane;
         private BomPanel taskPanePanel;
+        private AutoPropertyFiller autoFiller;
 
         public bool ConnectToSW(object thisSW, int cookie)
         {
@@ -72,6 +74,12 @@ namespace SupplierBom
                 group.HasMenu = true;
                 group.HasToolbar = false;
                 group.Activate();
+                try
+                {
+                    autoFiller = new AutoPropertyFiller(application);
+                    autoFiller.Attach();
+                }
+                catch { autoFiller = null; }   // Automatisch invullen is een extraatje; nooit het laden blokkeren.
                 try { EnsureTaskPane(); }
                 catch (Exception error)
                 {
@@ -97,6 +105,9 @@ namespace SupplierBom
             }
             catch { /* Never prevent SolidWorks from unloading an add-in. */ }
             window = null;
+            try { autoFiller?.Dispose(); }
+            catch { }
+            autoFiller = null;
             DeleteTaskPane();
             try { manager?.RemoveCommandGroup(GroupId); }
             catch { }

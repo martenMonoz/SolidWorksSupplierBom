@@ -16,9 +16,15 @@ jobs:
   build:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: microsoft/setup-msbuild@v2
+      - name: MSBuild zoeken
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\Current\Bin\MSBuild.exe' | Select-Object -First 1
+          if (-not $msbuild) { throw 'MSBuild niet gevonden.' }
+          Split-Path $msbuild | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: SOLIDWORKS 2024 API ophalen
         shell: pwsh
@@ -59,7 +65,7 @@ jobs:
           Compress-Archive -Path "$dist\*" -DestinationPath "$name.zip"
           "PACKAGE=$name" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ env.PACKAGE }}
           path: ${{ env.PACKAGE }}.zip

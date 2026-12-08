@@ -39,10 +39,18 @@ namespace SupplierBom.SolidWorks
             if (options.KnownSuppliers.Length == 0)
                 throw new InvalidOperationException("Voeg eerst leveranciers toe bij Instellingen > Leveranciers.");
             var document = application.ActiveDoc as ModelDoc2;
-            if (document == null || document.GetType() != (int)swDocumentTypes_e.swDocASSEMBLY)
-                throw new InvalidOperationException("Open en activeer eerst een SOLIDWORKS-samenstelling.");
+            if (document == null)
+                throw new InvalidOperationException("Open eerst een onderdeel of samenstelling.");
             if (document.IsOpenedViewOnly())
-                throw new InvalidOperationException("Open de samenstelling volledig, buiten Large Design Review / alleen-weergeven.");
+                throw new InvalidOperationException("Open het bestand volledig, buiten Large Design Review / alleen-weergeven.");
+            if (document.GetType() == (int)swDocumentTypes_e.swDocPART)
+            {
+                // In een part: alleen dit bestand zelf.
+                var single = PlanDocument(document, options);
+                return single == null ? new List<Pending>() : new List<Pending> { single };
+            }
+            if (document.GetType() != (int)swDocumentTypes_e.swDocASSEMBLY)
+                throw new InvalidOperationException("Open een onderdeel of samenstelling; tekeningen worden niet ondersteund.");
             var assembly = (AssemblyDoc)document;
             assembly.ResolveAllLightWeightComponents(false);
 
@@ -58,33 +66,41 @@ namespace SupplierBom.SolidWorks
             var plan = new List<Pending>();
             foreach (var pair in documents.OrderBy(p => Path.GetFileName(p.Key), StringComparer.OrdinalIgnoreCase))
             {
-                var model = pair.Value;
-                var general = model.Extension.CustomPropertyManager[""];
-                // Alleen de algemene documentvelden tellen hier: daar wordt ook geschreven.
-                var data = new ComponentData
-                {
-                    FileName = Path.GetFileName(pair.Key),
-                    Supplier = SwBomReader.ReadProperty(null, general, options.SupplierProperties),
-                    PartNumber = SwBomReader.ReadProperty(null, general, options.PartNumberProperties)
-                };
-                string supplierBefore = data.Supplier, articleBefore = data.PartNumber;
-                if (!FileNameRule.Apply(data, new BomOptions
-                {
-                    SupplierProperties = options.SupplierProperties,
-                    PartNumberProperties = options.PartNumberProperties,
-                    KnownSuppliers = options.KnownSuppliers,
-                    FillFromFileName = true
-                })) continue;
-                plan.Add(new Pending
-                {
-                    Document = model,
-                    FileName = data.FileName,
-                    Supplier = data.Supplier != supplierBefore ? data.Supplier : null,
-                    PartNumber = data.PartNumber != articleBefore ? data.PartNumber : null,
-                    ReadOnly = model.IsOpenedReadOnly()
-                });
+                var pending = PlanDocument(pair.Value, options);
+                if (pending != null) plan.Add(pending);
             }
             return plan;
+        }
+
+        // Bepaalt voor één bestand wat er ingevuld moet worden; null = niets te doen.
+        public static Pending PlanDocument(ModelDoc2 model, BomOptions options)
+        {
+            string path = model.GetPathName();
+            if (string.IsNullOrWhiteSpace(path)) return null;      // nog niet opgeslagen: geen bestandsnaam
+            var general = model.Extension.CustomPropertyManager[""];
+            // Alleen de algemene documentvelden tellen hier: daar wordt ook geschreven.
+            var data = new ComponentData
+            {
+                FileName = Path.GetFileName(path),
+                Supplier = SwBomReader.ReadProperty(null, general, options.SupplierProperties),
+                PartNumber = SwBomReader.ReadProperty(null, general, options.PartNumberProperties)
+            };
+            string supplierBefore = data.Supplier, articleBefore = data.PartNumber;
+            if (!FileNameRule.Apply(data, new BomOptions
+            {
+                SupplierProperties = options.SupplierProperties,
+                PartNumberProperties = options.PartNumberProperties,
+                KnownSuppliers = options.KnownSuppliers,
+                FillFromFileName = true
+            })) return null;
+            return new Pending
+            {
+                Document = model,
+                FileName = data.FileName,
+                Supplier = data.Supplier != supplierBefore ? data.Supplier : null,
+                PartNumber = data.PartNumber != articleBefore ? data.PartNumber : null,
+                ReadOnly = model.IsOpenedReadOnly()
+            };
         }
 
         public Outcome Apply(IEnumerable<Pending> plan, BomOptions options)

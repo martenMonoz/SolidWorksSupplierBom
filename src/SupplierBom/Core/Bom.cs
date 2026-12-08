@@ -22,6 +22,8 @@ namespace SupplierBom.Core
         // Bekende leveranciers voor de naamopbouw "Leverancier-artikelnummer".
         public string[] KnownSuppliers { get; set; } = new string[0];
         public bool FillFromFileName { get; set; } = true;
+        // Bij het openen of activeren van een part/assembly lege Custom Properties invullen.
+        public bool FillPropertiesOnOpen { get; set; } = true;
 
         public static string[] Names(string text)
         {

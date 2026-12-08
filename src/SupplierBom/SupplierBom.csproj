@@ -52,6 +52,7 @@
     <Compile Include="Infrastructure\GoogleSheetsExporter.cs" />
     <Compile Include="SolidWorks\SwBomReader.cs" />
     <Compile Include="SolidWorks\SwPropertyWriter.cs" />
+    <Compile Include="SolidWorks\AutoPropertyFiller.cs" />
     <Compile Include="UI\BomForm.cs" />
     <Compile Include="UI\BomPanel.cs" />
     <Compile Include="UI\OptionsForm.cs" />
