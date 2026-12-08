@@ -1,0 +1,664 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Linq;
+using System.Threading;
+using System.Windows.Forms;
+using SolidWorks.Interop.sldworks;
+using SolidWorks.Interop.swconst;
+using SupplierBom.Core;
+using SupplierBom.Infrastructure;
+using SupplierBom.SolidWorks;
+
+namespace SupplierBom.UI
+{
+    public sealed class BomPanel : UserControl
+    {
+        private static readonly SemaphoreSlim ExportGate = new SemaphoreSlim(1, 1);
+        private readonly SldWorks application;
+        private AppSettings settings;
+        private BomSnapshot snapshot;
+        private readonly Label heading = new Label { Dock = DockStyle.Fill, AutoEllipsis = true };
+        private readonly Label status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true };
+        private readonly ComboBox supplier = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 290 };
+        private readonly ComboBox bomType = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+        private readonly DataGridView grid = new DataGridView();
+        private readonly Button refresh = new Button { Text = "Stuklijst vernieuwen", AutoSize = true };
+        private readonly Button options = new Button { Text = "Instellingen", AutoSize = true };
+        private readonly Button fillProperties = new Button { Text = "Invullen vanuit bestandsnaam", AutoSize = true };
+        private readonly Button export = new Button { Text = "Selectie naar Google Sheets", AutoSize = true, Enabled = false };
+        private readonly Button cancelExport = new Button { Text = "Export annuleren", AutoSize = true, Enabled = false };
+        private readonly Button copy = new Button { Text = "Kopiëren", AutoSize = true, Enabled = false };
+        private readonly Button openFile = new Button { Text = "Openen", AutoSize = true, Enabled = false };
+        private readonly LinkLabel link = new LinkLabel { Text = "Laatste export openen", AutoSize = true, Visible = false };
+        private string lastUrl;
+        private Font italicFont;
+        private int lastClickRow = -1;
+        private DateTime lastClickTime = DateTime.MinValue;
+        private DateTime lastOpen = DateTime.MinValue;
+        private CancellationTokenSource exportCancellation;
+        private bool busy;
+        private bool shutdown;
+        private bool refreshQueued;
+        private bool updatingBomType;
+
+        public BomPanel(SldWorks application, bool compact)
+        {
+            this.application = application;
+            settings = SettingsStore.Load();
+            foreach (BomType value in Enum.GetValues(typeof(BomType))) bomType.Items.Add(BomOptions.TypeLabel(value));
+            bomType.SelectedIndex = (int)settings.Bom.Type;
+            Font = new Font("Segoe UI", 9);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            Size = new Size(compact ? 360 : 1180, 680);
+            if (compact) refresh.Text = "Vernieuwen";
+            var layout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill, Padding = new Padding(compact ? 8 : 18),
+                ColumnCount = 1, RowCount = 5
+            };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, compact ? 110 : 80));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            heading.Font = new Font(Font, FontStyle.Bold);
+            heading.Text = "Open een samenstelling en vernieuw de stuklijst.";
+            layout.Controls.Add(heading, 0, 0);
+            var filters = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, RowCount = 3,
+                Margin = new Padding(0, 0, 0, 6)
+            };
+            filters.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            filters.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            filters.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            filters.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var tools = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0)
+            };
+            tools.Controls.Add(refresh);
+            tools.Controls.Add(options);
+            tools.Controls.Add(fillProperties);
+            filters.Controls.Add(tools, 0, 0);
+            var supplierFilter = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1,
+                Margin = new Padding(0)
+            };
+            supplierFilter.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            supplierFilter.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            supplierFilter.Controls.Add(new Label
+            {
+                Text = "Leverancier:", AutoSize = true, Margin = new Padding(3, 7, 8, 4)
+            }, 0, 0);
+            supplier.Dock = DockStyle.Fill;
+            supplierFilter.Controls.Add(supplier, 1, 0);
+            filters.Controls.Add(supplierFilter, 0, 1);
+            var typeFilter = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0)
+            };
+            typeFilter.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            typeFilter.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            typeFilter.Controls.Add(new Label
+            {
+                Text = "BOM-type:", AutoSize = true, Margin = new Padding(3, 7, 8, 4)
+            }, 0, 0);
+            typeFilter.Controls.Add(bomType, 1, 0);
+            filters.Controls.Add(typeFilter, 0, 2);
+            layout.Controls.Add(filters, 0, 1);
+
+            grid.Dock = DockStyle.Fill;
+            grid.ReadOnly = true;
+            grid.AllowUserToAddRows = false;
+            grid.AllowUserToDeleteRows = false;
+            grid.AutoGenerateColumns = false;
+            grid.RowHeadersVisible = false;
+            grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            grid.AutoSizeColumnsMode = compact ? DataGridViewAutoSizeColumnsMode.None : DataGridViewAutoSizeColumnsMode.Fill;
+            grid.ScrollBars = ScrollBars.Both;
+            grid.BackgroundColor = Color.White;
+            grid.BorderStyle = BorderStyle.FixedSingle;
+            grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.DisplayedCells;
+            AddColumn("Positie", "Positie", 9, 80);
+            if (compact)
+            {
+                AddColumn("Artikelnummer", "Artikelnummer", 17, 130);
+                AddColumn("Aantal", "Aantal", 7, 60);
+                AddColumn("Omschrijving", "Omschrijving", 28, 240);
+                AddColumn("Leverancier", "Leverancier", 20, 170);
+                AddColumn("Configuratie", "Configuratie", 16, 140);
+                AddColumn("Materiaal", "Materiaal", 14, 140);
+                AddColumn("Bestand", "Bestand", 22, 190);
+            }
+            else
+            {
+                AddColumn("Leverancier", "Leverancier", 20, 170);
+                AddColumn("Artikelnummer", "Artikelnummer", 17, 130);
+                AddColumn("Omschrijving", "Omschrijving", 28, 240);
+                AddColumn("Configuratie", "Configuratie", 16, 140);
+                AddColumn("Aantal", "Aantal", 7, 60);
+                AddColumn("Materiaal", "Materiaal", 14, 140);
+                AddColumn("Bestand", "Bestand", 22, 190);
+            }
+            ApplyColumnSettings();
+            layout.Controls.Add(grid, 0, 2);
+            status.Padding = new Padding(0, 10, 0, 0);
+            layout.Controls.Add(status, 0, 3);
+            var actions = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill, AutoSize = true, WrapContents = true,
+                Margin = new Padding(0)
+            };
+            actions.Controls.Add(export);
+            actions.Controls.Add(copy);
+            actions.Controls.Add(openFile);
+            actions.Controls.Add(cancelExport);
+            link.Margin = new Padding(18, 8, 0, 0);
+            actions.Controls.Add(link);
+            layout.Controls.Add(actions, 0, 4);
+            Controls.Add(layout);
+
+            refresh.Click += delegate { RefreshSafely(); };
+            supplier.SelectedIndexChanged += delegate { ShowSelection(); };
+            bomType.SelectedIndexChanged += delegate
+            {
+                if (updatingBomType || busy || bomType.SelectedIndex < 0) return;
+                try
+                {
+                    var updated = SettingsStore.Load();
+                    updated.Bom.Type = (BomType)bomType.SelectedIndex;
+                    SettingsStore.Save(updated);
+                    settings = updated;
+                    ApplyColumnSettings();
+                    RefreshForActiveAssembly();
+                }
+                catch (Exception error)
+                {
+                    snapshot = null;
+                    grid.DataSource = null;
+                    export.Enabled = false;
+                    ApplyColumnSettings();
+                    ShowError(error.Message);
+                }
+            };
+            options.Click += delegate
+            {
+                try
+                {
+                    settings = SettingsStore.Load();
+                    using (var dialog = new OptionsForm(settings))
+                    {
+                        if (dialog.ShowDialog(this) == DialogResult.OK)
+                        {
+                            settings = dialog.Result;
+                            ApplyColumnSettings();
+                            snapshot = null;
+                            grid.DataSource = null;
+                            supplier.Items.Clear();
+                            export.Enabled = false;
+                            status.Text = "Instellingen opgeslagen. Vernieuw de stuklijst.";
+                        }
+                    }
+                }
+                catch (Exception error) { ShowError(error.Message); }
+            };
+            fillProperties.Click += delegate { FillPropertiesClicked(); };
+            copy.Click += delegate { CopyClicked(); };
+            // Dubbelklik zelf herkennen: in de Task Pane (een geleend SOLIDWORKS-venster)
+            // komt een echte dubbelklik niet altijd bij het raster aan.
+            grid.CellMouseDown += (sender, e) =>
+            {
+                if (e.Button != MouseButtons.Left || e.RowIndex < 0) return;
+                var now = DateTime.UtcNow;
+                bool second = e.RowIndex == lastClickRow &&
+                    (now - lastClickTime).TotalMilliseconds <= SystemInformation.DoubleClickTime;
+                lastClickRow = e.RowIndex;
+                lastClickTime = second ? DateTime.MinValue : now;
+                if (second) OpenRowDocument(e.RowIndex);
+            };
+            grid.CellMouseDown += (sender, e) =>
+            {
+                // Rechtermuisknop selecteert eerst de regel, daarna opent het menu.
+                if (e.Button == MouseButtons.Right && e.RowIndex >= 0)
+                    grid.CurrentCell = grid.Rows[e.RowIndex].Cells.Cast<DataGridViewCell>().First(c => c.Visible);
+            };
+            grid.KeyDown += (sender, e) =>
+            {
+                if (e.KeyCode != Keys.Enter || grid.CurrentRow == null) return;
+                e.Handled = true;
+                OpenRowDocument(grid.CurrentRow.Index);
+            };
+            var menu = new ContextMenuStrip();
+            menu.Items.Add("Bestand openen in SOLIDWORKS", null, delegate { OpenSelected(); });
+            menu.Items.Add("Kopiëren", null, delegate { CopyClicked(); });
+            grid.ContextMenuStrip = menu;
+            openFile.Click += delegate { OpenSelected(); };
+            export.Click += ExportClicked;
+            cancelExport.Click += delegate { exportCancellation?.Cancel(); };
+            link.LinkClicked += delegate
+            {
+                try { Process.Start(new ProcessStartInfo(lastUrl) { UseShellExecute = true }); }
+                catch (Exception error) { ShowError(error.Message); }
+            };
+        }
+
+        public bool TryClose()
+        {
+            if (!busy) return true;
+            exportCancellation?.Cancel();
+            status.Text = "Export wordt geannuleerd. Sluit het venster zodra de aanvraag is afgerond.";
+            return false;
+        }
+
+        public void Shutdown()
+        {
+            shutdown = true;
+            exportCancellation?.Cancel();
+            Dispose();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                shutdown = true;
+                exportCancellation?.Cancel();
+            }
+            base.Dispose(disposing);
+        }
+
+        public void QueueRefreshForActiveAssembly()
+        {
+            if (shutdown || IsDisposed || Disposing || busy || refreshQueued || !IsHandleCreated) return;
+            refreshQueued = true;
+            try
+            {
+                BeginInvoke((Action)(() =>
+                {
+                    refreshQueued = false;
+                    if (!shutdown && !IsDisposed && !busy) RefreshForActiveAssembly();
+                }));
+            }
+            catch (InvalidOperationException) { refreshQueued = false; }
+        }
+
+        public void RefreshForActiveAssembly()
+        {
+            if (shutdown || IsDisposed || busy) return;
+            try
+            {
+                var document = application.ActiveDoc as ModelDoc2;
+                if (document != null && document.GetType() == (int)swDocumentTypes_e.swDocASSEMBLY)
+                {
+                    RefreshSafely();
+                    return;
+                }
+                snapshot = null;
+                grid.DataSource = null;
+                supplier.Items.Clear();
+                export.Enabled = false;
+                heading.Text = "Stuklijst per leverancier";
+                status.Text = "Open een opgeslagen samenstelling en klik op Vernieuwen.";
+            }
+            catch (Exception error) { ShowError(error.Message); }
+        }
+
+        private void AddColumn(string name, string property, float weight, int width)
+        {
+            grid.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = name, HeaderText = name, DataPropertyName = property, FillWeight = weight,
+                Width = width, MinimumWidth = 45,
+                SortMode = DataGridViewColumnSortMode.NotSortable,
+                DefaultCellStyle = new DataGridViewCellStyle { WrapMode = DataGridViewTriState.True }
+            });
+        }
+
+        private void ApplyColumnSettings()
+        {
+            settings.ValidateDisplayColumns();
+            updatingBomType = true;
+            try { bomType.SelectedIndex = (int)settings.Bom.Type; }
+            finally { updatingBomType = false; }
+            grid.Columns["Positie"].DisplayIndex = 0;
+            grid.Columns["Positie"].Visible = settings.Bom.Type == BomType.Indented;
+            string[] ordered = settings.DisplayColumns.Concat(
+                AppSettings.DefaultColumns.Except(settings.DisplayColumns)).ToArray();
+            for (int i = 0; i < ordered.Length; i++)
+                grid.Columns[ordered[i]].DisplayIndex = i + 1;
+            foreach (DataGridViewColumn column in grid.Columns)
+                if (column.Name != "Positie") column.Visible = settings.DisplayColumns.Contains(column.Name);
+        }
+
+        private void RefreshSafely()
+        {
+            try { ReadBom((supplier.SelectedItem as SupplierOption)?.Key); }
+            catch (Exception error)
+            {
+                snapshot = null;
+                grid.DataSource = null;
+                export.Enabled = false;
+                status.Text = "Stuklijst niet beschikbaar.";
+                ShowError(error.Message);
+            }
+        }
+
+        private void ReadBom(string selectedKey)
+        {
+            UseWaitCursor = true;
+            try
+            {
+                settings = SettingsStore.Load();
+                ApplyColumnSettings();
+                var fresh = new SwBomReader(application).Read(settings.Bom);
+                snapshot = fresh;
+                heading.Text = fresh.AssemblyName + "   |   Configuratie: " + fresh.Configuration +
+                    "\nBOM-type: " + BomOptions.TypeLabel(fresh.Type);
+                supplier.Items.Clear();
+                supplier.Items.Add(new SupplierOption(null, "Alle leveranciers"));
+                foreach (string value in fresh.Rows.Select(r => r.Supplier).Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(s => s, StringComparer.OrdinalIgnoreCase))
+                    supplier.Items.Add(new SupplierOption(value, BomRow.SupplierLabel(value)));
+                int index = 0;
+                for (int i = 1; i < supplier.Items.Count; i++)
+                    if (string.Equals(((SupplierOption)supplier.Items[i]).Key, selectedKey, StringComparison.OrdinalIgnoreCase))
+                        index = i;
+                supplier.SelectedIndex = index;
+                export.Enabled = !busy && fresh.Rows.Count > 0;
+                copy.Enabled = openFile.Enabled = fresh.Rows.Count > 0;
+                ShowSelection();
+            }
+            finally { UseWaitCursor = false; }
+        }
+
+        private List<BomRow> SelectedRows(string key)
+        {
+            return snapshot == null ? new List<BomRow>() : BomSelection.Matching(snapshot, key);
+        }
+
+        private void ShowSelection()
+        {
+            string key = (supplier.SelectedItem as SupplierOption)?.Key;
+            var selection = SelectedRows(key);
+            var displayed = snapshot == null ? selection : BomSelection.WithAncestors(snapshot, key);
+            var selected = new HashSet<BomRow>(selection);
+            grid.DataSource = displayed.Select(row => new
+            {
+                Positie = row.ItemNumber,
+                Leverancier = row.HasProblem ? "⚠ Niet uitgelezen" : BomRow.SupplierLabel(row.Supplier),
+                Artikelnummer = row.PartNumber,
+                Omschrijving = row.Description + (selected.Contains(row) ? "" : " (structuur)"), Configuratie = row.Configuration,
+                Aantal = selected.Contains(row) ? (long?)row.Quantity : null, Materiaal = row.Material, Bestand = row.FileName
+            }).ToList();
+            for (int i = 0; i < displayed.Count && i < grid.Rows.Count; i++)
+            {
+                grid.Rows[i].Cells["Artikelnummer"].Style.Padding = new Padding(Math.Min(displayed[i].Level, 12) * 12, 0, 0, 0);
+                bool context = !selected.Contains(displayed[i]);
+                grid.Rows[i].DefaultCellStyle.ForeColor = context ? Color.Gray : grid.DefaultCellStyle.ForeColor;
+                if (displayed[i].HasProblem)
+                {
+                    grid.Rows[i].DefaultCellStyle.BackColor = Color.FromArgb(253, 228, 228);
+                    grid.Rows[i].DefaultCellStyle.ForeColor = Color.FromArgb(150, 20, 20);
+                    foreach (DataGridViewCell cell in grid.Rows[i].Cells)
+                        cell.ToolTipText = "Niet meegeteld en niet geëxporteerd. Open de samenstelling volledig opgelost, " +
+                            "herbouw en sla op, en klik dan op Vernieuwen.\n\n" + displayed[i].Problem;
+                    continue;
+                }
+                if (displayed[i].AutoFilled)
+                {
+                    // Cursief = waarde komt uit de bestandsnaam, niet uit een Custom Property.
+                    var italic = italicFont ?? (italicFont = new Font(grid.Font, FontStyle.Italic));
+                    grid.Rows[i].Cells["Leverancier"].Style.Font = italic;
+                    grid.Rows[i].Cells["Artikelnummer"].Style.Font = italic;
+                }
+                foreach (DataGridViewCell cell in grid.Rows[i].Cells)
+                    cell.ToolTipText = context
+                        ? "Bovenliggende assembly als structuur. Niet opgenomen in de leveranciersselectie of export." : "";
+            }
+            if (!busy)
+            {
+                var counted = selection.Where(r => !r.HasProblem).ToList();
+                status.Text = (snapshot != null && snapshot.Type == BomType.Indented
+                    ? counted.Count + " geselecteerde regels. Aantal = totaal in de hoofdsamenstelling. Grijs = structuur, niet geëxporteerd."
+                    : counted.Count + " unieke artikelen · " + counted.Sum(r => r.Quantity) +
+                        " stuks. Elke export maakt een nieuw Google Sheets-bestand.");
+                if (snapshot != null && snapshot.ProblemCount > 0)
+                    status.Text += "\n⚠ " + snapshot.ProblemCount + " componenten konden niet worden uitgelezen (rood, wijs aan voor de reden).";
+                if (snapshot != null && snapshot.AutoFilledCount > 0)
+                    status.Text += "\n" + snapshot.AutoFilledCount + " artikelen aangevuld uit de bestandsnaam (cursief).";
+                if (snapshot != null && snapshot.MissingSupplierCount > 0)
+                    status.Text += "\nLet op: " + snapshot.MissingSupplierCount +
+                        " artikelen zonder leverancier. Dubbelklik op een regel om het bestand te openen.";
+            }
+        }
+
+        private async void ExportClicked(object sender, EventArgs e)
+        {
+            if (busy || snapshot == null) return;
+            string key = (supplier.SelectedItem as SupplierOption)?.Key;
+            var previous = snapshot;
+            busy = true;
+            SetBusy(true);
+            var cancellation = new CancellationTokenSource();
+            exportCancellation = cancellation;
+            bool ownsExportGate = false;
+            try
+            {
+                status.Text = ExportGate.CurrentCount == 0
+                    ? "Wachten op de export in het andere stuklijstvenster..."
+                    : "Export voorbereiden...";
+                await ExportGate.WaitAsync(cancellation.Token);
+                ownsExportGate = true;
+                if (shutdown || IsDisposed) return;
+                // Read again immediately before export, while still on the SolidWorks STA thread.
+                ReadBom(key);
+                if (!string.Equals(previous.AssemblyPath, snapshot.AssemblyPath, StringComparison.OrdinalIgnoreCase)
+                    || previous.Configuration != snapshot.Configuration || previous.Type != snapshot.Type)
+                    throw new InvalidOperationException("De actieve samenstelling, configuratie of het BOM-type is veranderd. De nieuwe stuklijst staat nu in beeld. Controleer deze en exporteer opnieuw.");
+                var exportRows = SelectedRows(key).Where(r => !r.HasProblem).ToList();
+                int problems = SelectedRows(key).Count(r => r.HasProblem);
+                if (problems > 0 && MessageBox.Show(this,
+                    problems + " componenten konden niet worden uitgelezen en staan niet in de export.\n" +
+                    "De aantallen in de export kunnen daardoor te laag zijn. Toch exporteren?",
+                    "Stuklijst per leverancier", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                {
+                    status.Text = "Export geannuleerd.";
+                    return;
+                }
+                string payload = SheetsPayload.Build(snapshot, exportRows);
+                var progress = new Progress<string>(message => { if (!IsDisposed) status.Text = message; });
+                string url = await new GoogleSheetsExporter().ExportAsync(
+                    settings.GoogleClientFile, payload, progress, cancellation.Token);
+                if (shutdown || IsDisposed) return;
+                lastUrl = url;
+                link.Visible = true;
+                status.Text = "Export voltooid. Open het bestand via 'Laatste export openen'.";
+            }
+            catch (OperationCanceledException)
+            {
+                if (!IsDisposed) status.Text = "Google-aanmelding of export geannuleerd.";
+            }
+            catch (Exception error)
+            {
+                if (!IsDisposed)
+                {
+                    status.Text = "Export niet bevestigd.";
+                    ShowError(error.Message);
+                }
+            }
+            finally
+            {
+                if (ownsExportGate) ExportGate.Release();
+                cancellation.Dispose();
+                if (ReferenceEquals(exportCancellation, cancellation)) exportCancellation = null;
+                busy = false;
+                if (!IsDisposed) SetBusy(false);
+            }
+        }
+
+        private void CopyClicked()
+        {
+            if (snapshot == null) return;
+            try
+            {
+                string key = (supplier.SelectedItem as SupplierOption)?.Key;
+                var rows = SelectedRows(key).Where(r => !r.HasProblem).ToList();
+                var columns = settings.DisplayColumns.ToList();
+                if (snapshot.Type == BomType.Indented) columns.Insert(0, "Positie");
+                var text = new System.Text.StringBuilder();
+                text.AppendLine(string.Join("\t", columns));
+                foreach (var row in rows)
+                    text.AppendLine(string.Join("\t", columns.Select(c => Cell(row, c))));
+                Clipboard.SetText(text.ToString());
+                status.Text = rows.Count + " regels gekopieerd. Plak ze in een mail, Excel of Google Sheets.";
+            }
+            catch (Exception error) { ShowError("Kopiëren mislukt: " + error.Message); }
+        }
+
+        private static string Cell(BomRow row, string column)
+        {
+            string value;
+            switch (column)
+            {
+                case "Positie": value = row.ItemNumber; break;
+                case "Artikelnummer": value = row.PartNumber; break;
+                case "Aantal": value = row.Quantity.ToString(System.Globalization.CultureInfo.InvariantCulture); break;
+                case "Omschrijving": value = row.Description; break;
+                case "Leverancier": value = BomRow.SupplierLabel(row.Supplier); break;
+                case "Configuratie": value = row.Configuration; break;
+                case "Materiaal": value = row.Material; break;
+                case "Bestand": value = row.FileName; break;
+                default: value = ""; break;
+            }
+            // Tabs en regeleinden zouden de kolommen verschuiven.
+            return (value ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+        }
+
+        private void OpenSelected()
+        {
+            if (grid.CurrentRow == null)
+            {
+                ShowError("Selecteer eerst een regel in de stuklijst.");
+                return;
+            }
+            OpenRowDocument(grid.CurrentRow.Index);
+        }
+
+        private void OpenRowDocument(int index)
+        {
+            if (snapshot == null || busy) return;
+            if ((DateTime.UtcNow - lastOpen).TotalMilliseconds < 800) return;   // geen dubbele opdracht
+            lastOpen = DateTime.UtcNow;
+            string key = (supplier.SelectedItem as SupplierOption)?.Key;
+            var displayed = BomSelection.WithAncestors(snapshot, key);
+            if (index >= displayed.Count) return;
+            var row = displayed[index];
+            if (string.IsNullOrWhiteSpace(row.DocumentId))
+            {
+                ShowError(row.HasProblem
+                    ? "Deze rode regel hoort niet bij één bestand. Wijs de regel aan voor de reden."
+                    : "Bij deze regel is geen bestand bekend.");
+                return;
+            }
+            try
+            {
+                status.Text = "Openen: " + row.FileName + "...";
+                int type = row.IsAssembly ? (int)swDocumentTypes_e.swDocASSEMBLY : (int)swDocumentTypes_e.swDocPART;
+                int errors = 0, warnings = 0;
+                // Het bestand is meestal al geladen als deel van de samenstelling, maar zonder eigen venster.
+                // OpenDoc6 geeft dan alleen het document terug; ActivateDoc3 maakt het venster zichtbaar.
+                var opened = application.OpenDoc6(row.DocumentId, type, (int)swOpenDocOptions_e.swOpenDocOptions_Silent,
+                    row.Configuration, ref errors, ref warnings) as ModelDoc2;
+                if (opened == null)
+                {
+                    ShowError("Het bestand kon niet worden geopend (foutcode " + errors + "):\n" + row.DocumentId);
+                    return;
+                }
+                int activateErrors = 0;
+                object window = application.ActivateDoc3(row.DocumentId, false,
+                    (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref activateErrors);
+                if (window == null)
+                    window = application.ActivateDoc3(opened.GetTitle(), false,
+                        (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref activateErrors);
+                if (window == null)
+                    ShowError("Het bestand is geladen maar SOLIDWORKS opende geen venster (code " + activateErrors + "):\n" + row.DocumentId);
+                else
+                    status.Text = row.FileName + " geopend. Ga terug naar de samenstelling en klik Vernieuwen na wijzigingen.";
+            }
+            catch (Exception error) { ShowError(error.Message); }
+        }
+
+        private void FillPropertiesClicked()
+        {
+            if (busy) return;
+            try
+            {
+                settings = SettingsStore.Load();
+                var writer = new SwPropertyWriter(application);
+                List<SwPropertyWriter.Pending> plan;
+                UseWaitCursor = true;
+                try { plan = writer.Plan(settings.Bom); }
+                finally { UseWaitCursor = false; }
+                if (plan.Count == 0)
+                {
+                    MessageBox.Show(this,
+                        "Er zijn geen lege velden gevonden bij bestanden met een naam als 'Leverancier-artikelnummer'.\n\n" +
+                        "Controleer de leverancierslijst bij Instellingen > Leveranciers.",
+                        "Invullen vanuit bestandsnaam", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                string supplierField = BomOptions.Names(settings.Bom.SupplierProperties)[0];
+                string articleField = BomOptions.Names(settings.Bom.PartNumberProperties)[0];
+                var lines = plan.Take(15).Select(p => "• " + p.FileName + "  →  " +
+                    string.Join(", ", new[]
+                    {
+                        p.Supplier == null ? null : supplierField + ": " + p.Supplier,
+                        p.PartNumber == null ? null : articleField + ": " + p.PartNumber
+                    }.Where(x => x != null)) + (p.ReadOnly ? "  (alleen-lezen, wordt overgeslagen)" : ""));
+                string message = plan.Count + " bestanden krijgen een ingevulde Custom Property:\n\n" +
+                    string.Join("\n", lines) + (plan.Count > 15 ? "\n… en " + (plan.Count - 15) + " meer." : "") +
+                    "\n\nAlleen lege velden worden gevuld; bestaande waarden blijven staan.\n" +
+                    "De bestanden worden niet automatisch opgeslagen. Doorgaan?";
+                if (MessageBox.Show(this, message, "Invullen vanuit bestandsnaam",
+                    MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+                var outcome = writer.Apply(plan, settings.Bom);
+                string report = outcome.Written + " bestanden bijgewerkt." +
+                    (outcome.Written > 0 ? "\nSla ze op met Bestand > Alles opslaan." : "");
+                if (outcome.Skipped.Count > 0)
+                    report += "\n\nOvergeslagen:\n" + string.Join("\n", outcome.Skipped.Take(10));
+                if (outcome.Errors.Count > 0)
+                    report += "\n\nFouten:\n" + string.Join("\n", outcome.Errors.Take(10));
+                MessageBox.Show(this, report, "Invullen vanuit bestandsnaam", MessageBoxButtons.OK,
+                    outcome.Errors.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+                RefreshSafely();
+            }
+            catch (Exception error) { ShowError(error.Message); }
+        }
+
+        private void SetBusy(bool value)
+        {
+            fillProperties.Enabled = !value;
+            refresh.Enabled = options.Enabled = supplier.Enabled = bomType.Enabled = !value;
+            export.Enabled = !value && snapshot != null && snapshot.Rows.Count > 0;
+            cancelExport.Enabled = value;
+        }
+
+        private void ShowError(string message)
+        {
+            MessageBox.Show(this, message, "Stuklijst per leverancier", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        private sealed class SupplierOption
+        {
+            public SupplierOption(string key, string label) { Key = key; Label = label; }
+            public string Key { get; }
+            public string Label { get; }
+            public override string ToString() { return Label; }
+        }
+    }
+}

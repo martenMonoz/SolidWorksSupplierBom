@@ -1,0 +1,10 @@
+bin/
+obj/
+.vs/
+dist/
+*.user
+*.suo
+client_secret*.json
+credentials*.json
+*.dpapi
+build-log.txt

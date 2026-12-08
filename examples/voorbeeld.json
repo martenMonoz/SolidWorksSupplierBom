@@ -1,0 +1,22 @@
+{
+  "omschrijving": "Twee identieke subassemblies, elk drie bouten en één motor.",
+  "instellingen": {
+    "Type": 1
+  },
+  "verwacht": [
+    {
+      "Leverancier": "Bevestiging BV",
+      "Artikelnummer": "00123",
+      "Configuratie": "M6",
+      "Aantal": 6
+    },
+    {
+      "Leverancier": "Aandrijving BV",
+      "Artikelnummer": "MOTOR-01",
+      "Configuratie": "Default",
+      "Aantal": 2
+    }
+  ],
+  "variant": "Parts only telt alle onderdelen, ook wanneer de subassembly zelf een leverancier heeft. Top-level only toont twee stuks subassembly. Indented toont twee stuks subassembly met daaronder zes bouten en twee motoren; alle aantallen zijn totalen in de hoofdsamenstelling."
+}
+

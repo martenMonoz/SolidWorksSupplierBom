@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 20 20">
+  <title>Stuklijst per leverancier</title>
+  <desc>Stuklijst met blauwe kopregel en een oranje vrachtwagen, in SOLIDWORKS-stijl. Wit is doorzichtig in de Task Pane; gebruik in de BMP's daarom nooit puur wit.</desc>
+  <rect x="1.5" y="1.5" width="13" height="17" fill="#ececec" stroke="#323232"/>
+  <rect x="1.5" y="1.5" width="13" height="3" fill="#7cc4e2" stroke="#003755"/>
+  <g fill="#3a87c4"><rect x="3" y="6.5" width="2" height="2"/><rect x="3" y="9.5" width="2" height="2"/><rect x="3" y="12.5" width="2" height="2"/></g>
+  <g fill="#5a5a5a"><rect x="6" y="7" width="7" height="1"/><rect x="6" y="10" width="7" height="1"/><rect x="6" y="13" width="7" height="1"/></g>
+  <rect x="8.5" y="11.5" width="6" height="5" fill="#f39200" stroke="#323232"/>
+  <rect x="14.5" y="13.5" width="5" height="3" fill="#f39200" stroke="#323232"/>
+  <rect x="16" y="14" width="2.5" height="1.5" fill="#cde8f5"/>
+  <circle cx="10.5" cy="17.6" r="1.9" fill="#323232"/><circle cx="17" cy="17.6" r="1.9" fill="#323232"/>
+</svg>

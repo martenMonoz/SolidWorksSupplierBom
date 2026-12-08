@@ -1,0 +1,72 @@
+name: Bouwen
+
+# Bouwt de plugin op een Windows-machine van GitHub, met de SOLIDWORKS 2024-API uit NuGet.
+# Resultaat: een kant-en-klaar installatiepakket (ZIP) zonder Build Tools.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: SOLIDWORKS 2024 API ophalen
+        shell: pwsh
+        run: |
+          nuget install Visiativ.SOLIDWORKS.Interop -Version 32.1.0 -OutputDirectory packages -NonInteractive
+          $names = 'SolidWorks.Interop.sldworks.dll','SolidWorks.Interop.swconst.dll','SolidWorks.Interop.swpublished.dll'
+          $dir = Join-Path $env:RUNNER_TEMP 'swapi'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          foreach ($name in $names) {
+            $found = Get-ChildItem packages -Recurse -Filter $name | Select-Object -First 1
+            if (-not $found) { throw "$name niet gevonden in het NuGet-pakket." }
+            Copy-Item $found.FullName $dir
+          }
+          "SWAPI=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Plugin bouwen
+        run: msbuild src\SupplierBom\SupplierBom.csproj /t:Build /m /nologo /p:Configuration=Release /p:Platform=x64 "/p:SolidWorksInteropDir=%SWAPI%"
+        shell: cmd
+
+      - name: Tests
+        shell: cmd
+        run: |
+          msbuild tests\SupplierBom.Core.Tests.csproj /t:Build /nologo /p:Configuration=Release || exit /b 1
+          tests\bin\Release\SupplierBom.Core.Tests.exe
+
+      - name: Installatiepakket maken
+        shell: pwsh
+        run: |
+          $version = (Get-Item src\SupplierBom\bin\Release\SupplierBom.dll).VersionInfo.FileVersion
+          $name = "SupplierBom-$version"
+          $dist = Join-Path $env:RUNNER_TEMP $name
+          New-Item -ItemType Directory -Path "$dist\plugin", "$dist\tools" -Force | Out-Null
+          foreach ($f in 'SupplierBom.dll','SolidWorks.Interop.sldworks.dll','SolidWorks.Interop.swconst.dll','SolidWorks.Interop.swpublished.dll') {
+            Copy-Item "src\SupplierBom\bin\Release\$f" "$dist\plugin\"
+          }
+          Copy-Item INSTALLEREN.cmd, VERWIJDEREN.cmd, Install.ps1, Uninstall.ps1, LEESMIJ.md, SNELSTART-2024.md $dist
+          Copy-Item tools\Assert-SolidWorks2024.ps1 "$dist\tools\"
+          Compress-Archive -Path "$dist\*" -DestinationPath "$name.zip"
+          "PACKAGE=$name" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PACKAGE }}
+          path: ${{ env.PACKAGE }}.zip
+
+      - name: Release publiceren (bij een versietag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" "$env:PACKAGE.zip" --title "${{ github.ref_name }}" --notes "Uitpakken en dubbelklikken op INSTALLEREN.cmd."
