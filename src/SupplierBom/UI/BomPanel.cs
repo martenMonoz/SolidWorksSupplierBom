@@ -653,8 +653,24 @@ namespace SupplierBom.UI
                 if (MessageBox.Show(this, message, "Invullen vanuit bestandsnaam",
                     MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
                 var outcome = writer.Apply(plan, settings.Bom);
-                string report = outcome.Written + " bestanden bijgewerkt." +
-                    (outcome.Written > 0 ? "\nSla ze op met Bestand > Alles opslaan." : "");
+                string report = outcome.Written + " bestanden bijgewerkt.";
+                if (outcome.Written > 0)
+                {
+                    var answer = MessageBox.Show(this,
+                        outcome.Written + " bestanden zijn bijgewerkt. Wil je ze nu opslaan?",
+                        "Invullen vanuit bestandsnaam", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                    if (answer == DialogResult.Yes)
+                    {
+                        List<string> saveErrors;
+                        UseWaitCursor = true;
+                        try { saveErrors = SwPropertyWriter.Save(outcome.WrittenItems); }
+                        finally { UseWaitCursor = false; }
+                        report += "\n" + (outcome.Written - saveErrors.Count) + " bestanden opgeslagen.";
+                        if (saveErrors.Count > 0)
+                            outcome.Errors.Add("Niet opgeslagen: " + string.Join(", ", saveErrors.Take(10)));
+                    }
+                    else report += "\nNiet opgeslagen. Sla ze later op met Bestand > Alles opslaan.";
+                }
                 if (outcome.Skipped.Count > 0)
                     report += "\n\nOvergeslagen:\n" + string.Join("\n", outcome.Skipped.Take(10));
                 if (outcome.Errors.Count > 0)

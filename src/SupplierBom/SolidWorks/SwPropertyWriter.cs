@@ -40,6 +40,7 @@ namespace SupplierBom.SolidWorks
         public sealed class Outcome
         {
             public int Written;
+            public List<Pending> WrittenItems = new List<Pending>();
             public List<string> Skipped = new List<string>();
             public List<string> Errors = new List<string>();
         }
@@ -188,6 +189,7 @@ namespace SupplierBom.SolidWorks
                     foreach (var slot in item.Slots)
                         Write(item.Document.Extension.CustomPropertyManager[slot.Configuration], slot.Name, slot.Value);
                     outcome.Written++;
+                    outcome.WrittenItems.Add(item);
                 }
                 catch (Exception error)
                 {
@@ -195,6 +197,26 @@ namespace SupplierBom.SolidWorks
                 }
             }
             return outcome;
+        }
+
+        // Slaat de bijgewerkte bestanden op; geeft per mislukt bestand een regel terug.
+        public static List<string> Save(IEnumerable<Pending> items)
+        {
+            var errors = new List<string>();
+            foreach (var item in items)
+            {
+                try
+                {
+                    int error = 0, warning = 0;
+                    bool saved = item.Document.Save3((int)swSaveAsOptions_e.swSaveAsOptions_Silent, ref error, ref warning);
+                    if (!saved) errors.Add(item.FileName + " (foutcode " + error + ")");
+                }
+                catch (Exception failure)
+                {
+                    errors.Add(item.FileName + ": " + failure.Message);
+                }
+            }
+            return errors;
         }
 
         private static void AddDocument(Dictionary<string, ModelDoc2> documents, ModelDoc2 model)
