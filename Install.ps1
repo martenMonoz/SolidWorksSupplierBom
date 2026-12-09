@@ -27,8 +27,13 @@ foreach ($name in $files) {
 }
 $regasm = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\RegAsm.exe'
 if (-not (Test-Path -LiteralPath $regasm)) { throw '.NET Framework 4.x RegAsm ontbreekt.' }
-& $regasm (Join-Path $target 'SupplierBom.dll') /codebase /nologo
-if ($LASTEXITCODE -ne 0) { throw "COM-registratie mislukt (exitcode $LASTEXITCODE)." }
+# RegAsm schrijft een onschuldige waarschuwing (RA0000) naar stderr. Met ErrorActionPreference 'Stop'
+# en een omgeleide uitvoer maakt PowerShell daar een fout van; alleen de exitcode telt.
+$ErrorActionPreference = 'Continue'
+& $regasm (Join-Path $target 'SupplierBom.dll') /codebase /nologo 2>&1 | ForEach-Object { Write-Host "$_" }
+$regasmExit = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+if ($regasmExit -ne 0) { throw "COM-registratie mislukt (exitcode $regasmExit)." }
 # Plugin automatisch laden bij het opstarten van SOLIDWORKS (per gebruiker).
 try {
     $startup = 'HKCU:\Software\SolidWorks\AddInsStartup\{9772AB80-2B94-4A78-A5CD-C70C6D831F9E}'
