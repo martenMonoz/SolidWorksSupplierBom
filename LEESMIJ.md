@@ -1,6 +1,6 @@
 # SOLIDWORKS 2024: stuklijst per leverancier
 
-Versie 0.7.5 — C#-broncode voor een SOLIDWORKS 2024-add-in op Windows x64, met Top-level only, Parts only en Indented, instelbare kolommen, automatisch invullen van leverancier en artikelnummer vanuit de bestandsnaam, Monoz Task Pane-icoon en Google Sheets-export.
+Versie 0.8.0 — C#-broncode voor een SOLIDWORKS 2024-add-in op Windows x64, met Top-level only, Parts only en Indented, instelbare kolommen, automatisch invullen van leverancier en artikelnummer vanuit de bestandsnaam, Monoz Task Pane-icoon en Google Sheets-export.
 
 **Snel installeren:** pak de ZIP uit en dubbelklik op **INSTALLEREN.cmd**. Dat bouwt, test, installeert en zet automatisch laden aan. Zie **SNELSTART-2024.md**. De handmatige route hieronder blijft beschikbaar.
 
@@ -147,6 +147,14 @@ Onderdrukte componenten en **Exclude from BOM** worden overgeslagen, inclusief h
 
 De telling betreft **componentinstanties in stuks**. Dit is een eigen leveranciersstuklijst op basis van de samenstellingsstructuur. Tekening-BOM-opmaak, Hide/Promote-instellingen van bestaande BOM-tabellen, alternatieve BOM-eenheden, laslijsten, plaatwerklengtes, PDM-gegevens en component-specifieke leveranciersoverrides worden niet verwerkt.
 
+## Nieuw in 0.8.0
+
+- **Updates installeren zichzelf.** De knop **Update naar vX.Y.Z** downloadt en uitpakt het nieuwe pakket in `%LOCALAPPDATA%\SolidWorksSupplierBom\update`. Daarna kies je:
+  - **Ja:** SOLIDWORKS sluit af (met de gewone vraag om je werk op te slaan), de update wordt geïnstalleerd en SOLIDWORKS start opnieuw.
+  - **Nee:** de update wordt geïnstalleerd zodra je SOLIDWORKS later zelf afsluit.
+  - Windows vraagt bij het installeren één keer om beheerdersrechten. Een logboek staat in `update.log` in de updatemap.
+- Een geladen add-in kan niet worden vervangen terwijl SOLIDWORKS draait; een herstart blijft dus nodig.
+
 ## Nieuw in 0.7.5
 
 - Na **Invullen vanuit bestandsnaam** in een part verschijnt niet langer de melding dat je eerst een samenstelling moet openen.
@@ -157,7 +165,7 @@ De telling betreft **componentinstanties in stuks**. Dit is een eigen leverancie
 
 ## Nieuw in 0.7.3
 
-- **Update-knop.** Bij het openen kijkt de plugin op GitHub of er een nieuwere release is. Zo ja, dan verschijnt bovenin de knop **Update naar vX.Y.Z**; die downloadt het nieuwe pakket. Sluit daarna SOLIDWORKS en dubbelklik op INSTALLEREN.cmd. Zonder internet of bij een fout gebeurt er niets en werkt de plugin gewoon. De controle werkt alleen als de repository openbaar is.
+- **Update-knop.** Bij het openen kijkt de plugin op GitHub of er een nieuwere release is. Zo ja, dan verschijnt bovenin de knop **Update naar vX.Y.Z** (vanaf 0.8.0 installeert die zelf; zie hierboven). Zonder internet of bij een fout gebeurt er niets en werkt de plugin gewoon. De controle werkt alleen als de repository openbaar is.
 
 ## Nieuw in 0.7.2
 

@@ -26,7 +26,8 @@ namespace SupplierBom.UI
         private readonly DataGridView grid = new DataGridView();
         private readonly Button refresh = new Button { Text = "Stuklijst vernieuwen", AutoSize = true };
         private readonly Button update = new Button { AutoSize = true, Visible = false, BackColor = Color.FromArgb(255, 236, 179), UseVisualStyleBackColor = false };
-        private string updateUrl;
+        private UpdateChecker.Update available;
+        private bool updateScheduled;
         private readonly Button options = new Button { Text = "Instellingen", AutoSize = true };
         private readonly Button fillProperties = new Button { Text = "Invullen vanuit bestandsnaam", AutoSize = true };
         private readonly Button export = new Button { Text = "Selectie naar Google Sheets", AutoSize = true, Enabled = false };
@@ -242,16 +243,7 @@ namespace SupplierBom.UI
             openFile.Click += delegate { OpenSelected(); };
             export.Click += ExportClicked;
             cancelExport.Click += delegate { exportCancellation?.Cancel(); };
-            update.Click += delegate
-            {
-                try
-                {
-                    Process.Start(new ProcessStartInfo(updateUrl ?? UpdateChecker.LatestPage) { UseShellExecute = true });
-                    MessageBox.Show(this, "De nieuwe versie wordt gedownload.\n\nSluit SOLIDWORKS, pak de ZIP uit en dubbelklik op INSTALLEREN.cmd.",
-                        "Update", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                catch (Exception error) { ShowError(error.Message); }
-            };
+            update.Click += UpdateClicked;
             HandleCreated += delegate { CheckForUpdate(); };
             link.Click += delegate
             {
@@ -266,11 +258,59 @@ namespace SupplierBom.UI
             {
                 var found = await UpdateChecker.CheckAsync();
                 if (found == null || shutdown || IsDisposed) return;
-                updateUrl = found.DownloadUrl;
+                available = found;
                 update.Text = "Update naar " + found.Tag;
                 update.Visible = true;
             }
             catch { }   // een mislukte updatecontrole mag de plugin nooit hinderen
+        }
+
+        private async void UpdateClicked(object sender, EventArgs e)
+        {
+            if (available == null || updateScheduled) return;
+            string package;
+            update.Enabled = false;
+            update.Text = "Update downloaden...";
+            try { package = await UpdateChecker.DownloadAsync(available); }
+            catch (Exception error)
+            {
+                update.Enabled = true;
+                update.Text = "Update naar " + available.Tag;
+                var choice = MessageBox.Show(this, "De update kon niet automatisch worden gedownload:\n" + error.Message +
+                    "\n\nDe downloadpagina openen?", "Update", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (choice == DialogResult.Yes)
+                    try { Process.Start(new ProcessStartInfo(UpdateChecker.LatestPage) { UseShellExecute = true }); } catch { }
+                return;
+            }
+            var answer = MessageBox.Show(this,
+                "Versie " + available.Tag + " is gedownload en klaar om te installeren.\n\n" +
+                "Ja: SOLIDWORKS nu afsluiten (je krijgt de vraag om je werk op te slaan). De update wordt geïnstalleerd en SOLIDWORKS start opnieuw.\n\n" +
+                "Nee: de update installeren zodra je SOLIDWORKS later zelf afsluit.\n\n" +
+                "Windows vraagt bij het installeren eenmalig om toestemming (beheerdersrechten).",
+                "Update", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            if (answer == DialogResult.Cancel)
+            {
+                update.Enabled = true;
+                update.Text = "Update naar " + available.Tag;
+                return;
+            }
+            try
+            {
+                UpdateChecker.ScheduleInstall(package, answer == DialogResult.Yes);
+                updateScheduled = true;
+                update.Text = "Update wordt geïnstalleerd na afsluiten";
+                if (answer == DialogResult.Yes)
+                    BeginInvoke((Action)(() =>
+                    {
+                        try { Process.GetCurrentProcess().CloseMainWindow(); } catch { }
+                    }));
+            }
+            catch (Exception error)
+            {
+                update.Enabled = true;
+                update.Text = "Update naar " + available.Tag;
+                ShowError("De update kon niet worden klaargezet: " + error.Message);
+            }
         }
 
         public bool TryClose()
