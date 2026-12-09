@@ -188,6 +188,7 @@ namespace SupplierBom.SolidWorks
                 {
                     foreach (var slot in item.Slots)
                         Write(item.Document.Extension.CustomPropertyManager[slot.Configuration], slot.Name, slot.Value);
+                    item.Document.SetSaveFlag();
                     outcome.Written++;
                     outcome.WrittenItems.Add(item);
                 }
@@ -196,7 +197,22 @@ namespace SupplierBom.SolidWorks
                     outcome.Errors.Add(item.FileName + ": " + error.Message);
                 }
             }
+            if (outcome.Written > 0) RebuildActive();
             return outcome;
+        }
+
+        // Net na het openen leest het Custom Properties-paneel van SOLIDWORKS de waarden pas
+        // opnieuw na een herbouw (Ctrl+B). Dat doet de plugin nu zelf, alleen voor het actieve document.
+        private void RebuildActive()
+        {
+            try
+            {
+                var active = application?.ActiveDoc as ModelDoc2;
+                if (active == null) return;
+                active.EditRebuild3();
+                active.GraphicsRedraw2();
+            }
+            catch { }
         }
 
         // Slaat de bijgewerkte bestanden op; geeft per mislukt bestand een regel terug.
