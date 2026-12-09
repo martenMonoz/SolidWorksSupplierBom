@@ -14,7 +14,7 @@ namespace SupplierBom.Core
     public sealed class BomOptions
     {
         public string SupplierProperties { get; set; } = "Leverancier;Supplier;Vendor";
-        public string PartNumberProperties { get; set; } = "Artikelnummer;PartNumber;Part Number";
+        public string PartNumberProperties { get; set; } = "Artikelnummer;PartNo;PartNumber;Part Number";
         public string DescriptionProperties { get; set; } = "Omschrijving;Description";
         public string MaterialProperties { get; set; } = "Materiaal;Material";
         public BomType Type { get; set; } = BomType.PartsOnly;

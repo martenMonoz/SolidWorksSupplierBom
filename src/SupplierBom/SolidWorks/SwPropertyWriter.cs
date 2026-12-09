@@ -8,18 +8,32 @@ using SupplierBom.Core;
 
 namespace SupplierBom.SolidWorks
 {
-    // Schrijft Leverancier en Artikelnummer als algemene Custom Property in onderdelen
-    // en assemblies waarvan de naam de opbouw "Leverancier-artikelnummer" heeft.
-    // Alleen lege velden worden gevuld; bestaande waarden worden nooit overschreven.
-    // De bestanden worden niet opgeslagen: dat doet de gebruiker zelf (Alles opslaan).
+    // Schrijft Leverancier en Artikelnummer als Custom Property in onderdelen en assemblies
+    // waarvan de naam de opbouw "Leverancier-artikelnummer" heeft.
+    // Bestaan er al (lege) velden met een van de ingestelde namen, bijvoorbeeld Vendor en PartNo
+    // per configuratie uit een Custom Properties-sjabloon, dan worden precies die gevuld.
+    // Alleen als zo'n veld nergens bestaat, wordt een algemeen veld met de eerste naam aangemaakt.
+    // Bestaande waarden worden nooit overschreven; de bestanden worden niet opgeslagen.
     public sealed class SwPropertyWriter
     {
+        public sealed class Slot
+        {
+            public string Configuration;   // "" = algemeen (tabblad Custom)
+            public string Name;
+            public string Value;
+            public override string ToString()
+            {
+                return Name + (Configuration.Length == 0 ? "" : " (" + Configuration + ")") + ": " + Value;
+            }
+        }
+
         public sealed class Pending
         {
             public ModelDoc2 Document;
             public string FileName;
-            public string Supplier;     // null = niet schrijven
-            public string PartNumber;   // null = niet schrijven
+            public string Supplier;     // null = niet geschreven
+            public string PartNumber;   // null = niet geschreven
+            public List<Slot> Slots = new List<Slot>();
             public bool ReadOnly;
         }
 
@@ -77,36 +91,90 @@ namespace SupplierBom.SolidWorks
         {
             string path = model.GetPathName();
             if (string.IsNullOrWhiteSpace(path)) return null;      // nog niet opgeslagen: geen bestandsnaam
-            var general = model.Extension.CustomPropertyManager[""];
-            // Alleen de algemene documentvelden tellen hier: daar wordt ook geschreven.
-            var data = new ComponentData
+            string fileName = Path.GetFileName(path);
+            var match = FileNameRule.TryParse(fileName, options.KnownSuppliers);
+            if (match == null) return null;
+
+            var managers = new List<KeyValuePair<string, CustomPropertyManager>>
             {
-                FileName = Path.GetFileName(path),
-                Supplier = SwBomReader.ReadProperty(null, general, options.SupplierProperties),
-                PartNumber = SwBomReader.ReadProperty(null, general, options.PartNumberProperties)
+                new KeyValuePair<string, CustomPropertyManager>("", model.Extension.CustomPropertyManager[""])
             };
-            string supplierBefore = data.Supplier, articleBefore = data.PartNumber;
-            if (!FileNameRule.Apply(data, new BomOptions
+            foreach (string configuration in model.GetConfigurationNames() as string[] ?? new string[0])
+                if (!string.IsNullOrWhiteSpace(configuration))
+                    managers.Add(new KeyValuePair<string, CustomPropertyManager>(
+                        configuration, model.Extension.CustomPropertyManager[configuration]));
+
+            var supplierNames = BomOptions.Names(options.SupplierProperties);
+            var articleNames = BomOptions.Names(options.PartNumberProperties);
+            string currentSupplier = FirstValue(managers, supplierNames);
+
+            var pending = new Pending { Document = model, FileName = fileName, ReadOnly = model.IsOpenedReadOnly() };
+            // Leverancier: lege velden aanvullen als er nog geen leverancier is of als die gelijk is aan de naam.
+            bool supplierAgrees = currentSupplier.Length == 0 ||
+                string.Equals(currentSupplier, match.Supplier, StringComparison.OrdinalIgnoreCase);
+            if (supplierAgrees && AddSlots(pending.Slots, managers, supplierNames, match.Supplier))
+                pending.Supplier = match.Supplier;
+            // Artikelnummer alleen bij dezelfde leverancier, zodat het nooit aan een andere leverancier hangt.
+            if (supplierAgrees && AddSlots(pending.Slots, managers, articleNames, match.PartNumber))
+                pending.PartNumber = match.PartNumber;
+            return pending.Slots.Count == 0 ? null : pending;
+        }
+
+        // Vult bestaande lege velden met een van de namen; bestaat er geen enkel veld met die namen
+        // en ook nergens een waarde, dan wordt een algemeen veld met de eerste naam aangemaakt.
+        private static bool AddSlots(List<Slot> slots, List<KeyValuePair<string, CustomPropertyManager>> managers,
+            string[] names, string value)
+        {
+            bool exists = false, filled = false;
+            int before = slots.Count;
+            foreach (var pair in managers)
             {
-                SupplierProperties = options.SupplierProperties,
-                PartNumberProperties = options.PartNumberProperties,
-                KnownSuppliers = options.KnownSuppliers,
-                FillFromFileName = true
-            })) return null;
-            return new Pending
+                foreach (string name in ExistingNames(pair.Value, names))
+                {
+                    exists = true;
+                    if (ReadValue(pair.Value, name).Length > 0) filled = true;
+                    else slots.Add(new Slot { Configuration = pair.Key, Name = name, Value = value });
+                }
+            }
+            if (!exists && !filled)
+                slots.Add(new Slot { Configuration = "", Name = names[0], Value = value });
+            return slots.Count > before;
+        }
+
+        private static string FirstValue(List<KeyValuePair<string, CustomPropertyManager>> managers, string[] names)
+        {
+            foreach (var pair in managers)
+                foreach (string name in ExistingNames(pair.Value, names))
+                {
+                    string value = ReadValue(pair.Value, name);
+                    if (value.Length > 0) return value;
+                }
+            return "";
+        }
+
+        // Namen zoals ze in het bestand staan (hoofdletters kunnen afwijken van de instellingen).
+        private static IEnumerable<string> ExistingNames(CustomPropertyManager manager, string[] wanted)
+        {
+            if (manager == null) yield break;
+            var present = manager.GetNames() as object[] ?? new object[0];
+            foreach (object item in present)
             {
-                Document = model,
-                FileName = data.FileName,
-                Supplier = data.Supplier != supplierBefore ? data.Supplier : null,
-                PartNumber = data.PartNumber != articleBefore ? data.PartNumber : null,
-                ReadOnly = model.IsOpenedReadOnly()
-            };
+                string name = item as string;
+                if (name != null && wanted.Contains(name, StringComparer.OrdinalIgnoreCase)) yield return name;
+            }
+        }
+
+        private static string ReadValue(CustomPropertyManager manager, string name)
+        {
+            string raw, resolved;
+            bool wasResolved, linked;
+            manager.Get6(name, false, out raw, out resolved, out wasResolved, out linked);
+            string value = string.IsNullOrWhiteSpace(resolved) ? raw : resolved;
+            return (value ?? "").Trim();
         }
 
         public Outcome Apply(IEnumerable<Pending> plan, BomOptions options)
         {
-            string supplierField = BomOptions.Names(options.SupplierProperties)[0];
-            string articleField = BomOptions.Names(options.PartNumberProperties)[0];
             var outcome = new Outcome();
             foreach (var item in plan)
             {
@@ -117,9 +185,8 @@ namespace SupplierBom.SolidWorks
                 }
                 try
                 {
-                    var general = item.Document.Extension.CustomPropertyManager[""];
-                    if (item.Supplier != null) Write(general, supplierField, item.Supplier);
-                    if (item.PartNumber != null) Write(general, articleField, item.PartNumber);
+                    foreach (var slot in item.Slots)
+                        Write(item.Document.Extension.CustomPropertyManager[slot.Configuration], slot.Name, slot.Value);
                     outcome.Written++;
                 }
                 catch (Exception error)

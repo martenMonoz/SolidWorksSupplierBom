@@ -615,14 +615,8 @@ namespace SupplierBom.UI
                         "Invullen vanuit bestandsnaam", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
-                string supplierField = BomOptions.Names(settings.Bom.SupplierProperties)[0];
-                string articleField = BomOptions.Names(settings.Bom.PartNumberProperties)[0];
                 var lines = plan.Take(15).Select(p => "• " + p.FileName + "  →  " +
-                    string.Join(", ", new[]
-                    {
-                        p.Supplier == null ? null : supplierField + ": " + p.Supplier,
-                        p.PartNumber == null ? null : articleField + ": " + p.PartNumber
-                    }.Where(x => x != null)) + (p.ReadOnly ? "  (alleen-lezen, wordt overgeslagen)" : ""));
+                    string.Join(", ", p.Slots.Select(x => x.ToString())) + (p.ReadOnly ? "  (alleen-lezen, wordt overgeslagen)" : ""));
                 string message = plan.Count + " bestanden krijgen een ingevulde Custom Property:\n\n" +
                     string.Join("\n", lines) + (plan.Count > 15 ? "\n… en " + (plan.Count - 15) + " meer." : "") +
                     "\n\nAlleen lege velden worden gevuld; bestaande waarden blijven staan.\n" +
