@@ -21,6 +21,8 @@ namespace SupplierBom
         [DispId(2)] int CanShowBom();
         [DispId(3)] void ShowTaskPane();
         [DispId(4)] int CanShowTaskPane();
+        [DispId(5)] void ShowEquations();
+        [DispId(6)] int CanShowEquations();
     }
 
     [ComVisible(true)]
@@ -34,11 +36,14 @@ namespace SupplierBom
         private const int GroupId = 418022;
         private const int CommandId = 1;
         private const int TaskPaneCommandId = 2;
+        private const int EquationsCommandId = 3;
         private SldWorks application;
         private CommandManager manager;
         private BomForm window;
         private TaskpaneView taskPane;
         private BomPanel taskPanePanel;
+        private TaskpaneView equationsPane;
+        private EquationsPanel equationsPanel;
         private AutoPropertyFiller autoFiller;
 
         public bool ConnectToSW(object thisSW, int cookie)
@@ -55,7 +60,7 @@ namespace SupplierBom
                 object previousIds;
                 bool known = manager.GetGroupDataFromRegistry(GroupId, out previousIds);
                 var ids = previousIds as int[];
-                bool changed = !known || ids == null || !ids.SequenceEqual(new[] { CommandId, TaskPaneCommandId });
+                bool changed = !known || ids == null || !ids.SequenceEqual(new[] { CommandId, TaskPaneCommandId, EquationsCommandId });
                 int errors = 0;
                 var group = manager.CreateCommandGroup2(GroupId, "Stuklijst per leverancier",
                     "Stuklijst groeperen en exporteren", "Stuklijst per leverancier", -1, changed, ref errors);
@@ -71,6 +76,11 @@ namespace SupplierBom
                     "Taakvenster tonen", -1, nameof(ShowTaskPane), nameof(CanShowTaskPane), TaskPaneCommandId,
                     (int)swCommandItemType_e.swMenuItem);
                 if (paneItem < 0) throw new InvalidOperationException("Het taakvenstermenu kon niet worden toegevoegd.");
+                int equationsItem = group.AddCommandItem2("Vergelijkingen tonen", -1,
+                    "Toon de vergelijkingen en globale variabelen als tab in de Task Pane",
+                    "Vergelijkingen tonen", -1, nameof(ShowEquations), nameof(CanShowEquations), EquationsCommandId,
+                    (int)swCommandItemType_e.swMenuItem);
+                if (equationsItem < 0) throw new InvalidOperationException("Het vergelijkingenmenu kon niet worden toegevoegd.");
                 group.HasMenu = true;
                 group.HasToolbar = false;
                 group.Activate();
@@ -86,6 +96,13 @@ namespace SupplierBom
                     MessageBox.Show("Het taakvenster kon niet worden geladen:\n" + error.Message +
                         "\nOpen Tools > Stuklijst per leverancier > Taakvenster tonen om opnieuw te proberen.",
                         "Taakvenster", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                try { EnsureEquationsPane(); }
+                catch (Exception error)
+                {
+                    MessageBox.Show("De tab Vergelijkingen kon niet worden geladen:\n" + error.Message +
+                        "\nOpen Tools > Stuklijst per leverancier > Vergelijkingen tonen om opnieuw te proberen.",
+                        "Vergelijkingen", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
                 return true;
             }
@@ -109,6 +126,7 @@ namespace SupplierBom
             catch { }
             autoFiller = null;
             DeleteTaskPane();
+            DeleteEquationsPane();
             try { manager?.RemoveCommandGroup(GroupId); }
             catch { }
             manager = null;
@@ -180,6 +198,70 @@ namespace SupplierBom
             if (oldPane != null)
             {
                 try { oldPane.TaskPaneActivateNotify -= OnTaskPaneActivated; }
+                catch { }
+            }
+            try { oldPanel?.Shutdown(); }
+            catch { }
+            if (oldPane != null)
+            {
+                try { oldPane.DeleteView(); }
+                catch { }
+            }
+        }
+
+        public int CanShowEquations() { return application == null ? 0 : 1; }
+
+        public void ShowEquations()
+        {
+            try
+            {
+                EnsureEquationsPane();
+                equationsPane.ShowView();
+                equationsPanel.QueueRefresh();
+            }
+            catch (Exception error)
+            {
+                MessageBox.Show(error.Message, "Vergelijkingen tonen", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void EnsureEquationsPane()
+        {
+            if (equationsPane != null && equationsPanel != null && !equationsPanel.IsDisposed) return;
+            DeleteEquationsPane();
+            try
+            {
+                equationsPane = application.CreateTaskpaneView3(TaskPaneIcons.GetEquationPaths(), "Vergelijkingen (Equations)");
+                if (equationsPane == null)
+                    throw new InvalidOperationException("SOLIDWORKS kon de Task Pane-tab Vergelijkingen niet maken.");
+                equationsPanel = new EquationsPanel(application) { Dock = DockStyle.Fill };
+                equationsPanel.CreateControl();
+                if (!equationsPane.DisplayWindowFromHandlex64(equationsPanel.Handle.ToInt64()))
+                    throw new InvalidOperationException("SOLIDWORKS kon de vergelijkingen niet in de Task Pane plaatsen.");
+                equationsPane.TaskPaneActivateNotify += OnEquationsPaneActivated;
+            }
+            catch
+            {
+                DeleteEquationsPane();
+                throw;
+            }
+        }
+
+        private int OnEquationsPaneActivated()
+        {
+            equationsPanel?.QueueRefresh();
+            return 0;
+        }
+
+        private void DeleteEquationsPane()
+        {
+            var oldPane = equationsPane;
+            var oldPanel = equationsPanel;
+            equationsPane = null;
+            equationsPanel = null;
+            if (oldPane != null)
+            {
+                try { oldPane.TaskPaneActivateNotify -= OnEquationsPaneActivated; }
                 catch { }
             }
             try { oldPanel?.Shutdown(); }

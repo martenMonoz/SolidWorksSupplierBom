@@ -1,6 +1,6 @@
 # SOLIDWORKS 2024: stuklijst per leverancier
 
-Versie 0.9.0 — C#-broncode voor een SOLIDWORKS 2024-add-in op Windows x64, met Top-level only, Parts only en Indented, instelbare kolommen, automatisch invullen van leverancier en artikelnummer vanuit de bestandsnaam, Monoz Task Pane-icoon en Google Sheets-export.
+Versie 0.10.0 — C#-broncode voor een SOLIDWORKS 2024-add-in op Windows x64, met Top-level only, Parts only en Indented, instelbare kolommen, automatisch invullen van leverancier en artikelnummer vanuit de bestandsnaam, Monoz Task Pane-icoon, Google Sheets-export en een Task Pane-tab met vergelijkingen (Equations).
 
 **Snel installeren:** pak de ZIP uit en dubbelklik op **INSTALLEREN.cmd**. Dat bouwt, test, installeert en zet automatisch laden aan. Zie **SNELSTART-2024.md**. De handmatige route hieronder blijft beschikbaar.
 
@@ -146,6 +146,14 @@ Kies een van de drie BOM-types zoals beschreven bij **BOM-type kiezen**. De leve
 Onderdrukte componenten en **Exclude from BOM** worden overgeslagen, inclusief hun onderliggende tak. Envelope-componenten tellen alleen mee als je dat inschakelt. Verborgen maar geladen onderdelen tellen wel mee.
 
 De telling betreft **componentinstanties in stuks**. Dit is een eigen leveranciersstuklijst op basis van de samenstellingsstructuur. Tekening-BOM-opmaak, Hide/Promote-instellingen van bestaande BOM-tabellen, alternatieve BOM-eenheden, laslijsten, plaatwerklengtes, PDM-gegevens en component-specifieke leveranciersoverrides worden niet verwerkt.
+
+## Nieuw in 0.10.0
+
+- **Tab Vergelijkingen in de Task Pane.** Een tweede tab (blad met oranje Σ, tooltip **Vergelijkingen (Equations)**) toont de globale variabelen en vergelijkingen van het actieve part of de actieve assembly: naam, uitdrukking, berekende waarde, opmerking en soort (Globaal, Maat of Overig). Ook via **Tools > Stuklijst per leverancier > Vergelijkingen tonen**.
+- **Bewerken:** klik een regel aan, pas onder de lijst de uitdrukking of opmerking aan en klik **Toepassen** (of Enter). SOLIDWORKS herbouwt daarna zelf. **Nieuwe variabele** voegt een globale variabele toe voor alle configuraties; **Verwijderen** en het rechtermuisknopmenu (onderdrukken/activeren, kopiëren) werken op de geselecteerde regel. Sla het document op om wijzigingen te bewaren.
+- **Alleen globale variabelen** verbergt de maat- en andere vergelijkingen. De lijst ververst bij het wisselen van document en bij het openen van de tab; klik anders op **Vernieuwen**. De naam van een bestaande regel wijzig je in het eigen Equations-venster van SOLIDWORKS, zodat verwijzingen niet breken.
+- Wijzigingen worden alleen doorgevoerd als de regel nog precies zo in het document staat als bij het inlezen; anders vraagt het paneel om te vernieuwen.
+- Iconen opnieuw tekenen: `tools/Draw-EquationIcons.py`.
 
 ## Nieuw in 0.9.0
 

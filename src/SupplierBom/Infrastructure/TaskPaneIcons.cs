@@ -5,17 +5,21 @@ namespace SupplierBom.Infrastructure
 {
     internal static class TaskPaneIcons
     {
-        public static string[] GetPaths()
+        public static string[] GetPaths() { return GetPaths("TaskPane", "taskpane-icons-v0.6.2"); }
+
+        public static string[] GetEquationPaths() { return GetPaths("Equations", "equations-icons-v0.10.0"); }
+
+        private static string[] GetPaths(string prefix, string folder)
         {
             // Six indexed BMPs for the Task Pane DPI variants. The images travel
             // inside the DLL, so updating the add-in needs no separate asset install.
             int[] sizes = { 20, 32, 40, 64, 96, 128 };
-            string directory = Path.Combine(SettingsStore.DirectoryPath, "taskpane-icons-v0.6.2");
+            string directory = Path.Combine(SettingsStore.DirectoryPath, folder);
             Directory.CreateDirectory(directory);
             var paths = new string[sizes.Length];
             for (int i = 0; i < sizes.Length; i++)
             {
-                string name = "TaskPane" + sizes[i] + ".bmp";
+                string name = prefix + sizes[i] + ".bmp";
                 string path = Path.Combine(directory, name);
                 if (!File.Exists(path))
                 {

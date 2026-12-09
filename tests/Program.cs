@@ -337,6 +337,45 @@ internal static class Program
             Equal(false, VersionCheck.IsNewer("latest", "0.7.2.0"));
             Equal(false, VersionCheck.IsNewer("", "0.7.2.0"));
         });
+        Run("Equations are split into name, expression and comment", () =>
+        {
+            var global = EquationText.Parse("\"Lengte\" = 500mm 'totale lengte");
+            Equal(true, global.Valid);
+            Equal("\"Lengte\"", global.Left);
+            Equal("Lengte", global.Name);
+            Equal("500mm", global.Expression);
+            Equal("totale lengte", global.Comment);
+            var dimension = EquationText.Parse("\"D1@Schets1\"= \"Lengte\" / 2");
+            Equal("D1@Schets1", dimension.Name);
+            Equal("\"Lengte\" / 2", dimension.Expression);
+            Equal("", dimension.Comment);
+            var conditional = EquationText.Parse("\"A\" = IIF ( \"B\" = 1 , 2 , 3 )");
+            Equal("A", conditional.Name);
+            Equal("IIF ( \"B\" = 1 , 2 , 3 )", conditional.Expression);
+            var quotedEquals = EquationText.Parse("\"x=y\" = 3");
+            Equal("x=y", quotedEquals.Name);
+            Equal("3", quotedEquals.Expression);
+            Equal(false, EquationText.Parse("zonder isteken").Valid);
+        });
+        Run("Equations are composed with the original left side", () =>
+        {
+            Equal("\"D1@Schets1\" = \"Lengte\" / 2", EquationText.Compose("\"D1@Schets1\"", " \"Lengte\" / 2 ", ""));
+            Equal("\"Lengte\" = 600mm 'nieuw", EquationText.Compose(EquationText.Quote(" Lengte "), "600mm", "nieuw\n"));
+            var roundTrip = EquationText.Parse(EquationText.Compose("\"A\"", "2", "noot"));
+            Equal("2", roundTrip.Expression);
+            Equal("noot", roundTrip.Comment);
+        });
+        Run("New global names and expressions are validated", () =>
+        {
+            Equal(null, EquationText.ValidateGlobalName("Breedte kast"));
+            Equal(true, EquationText.ValidateGlobalName("") != null);
+            Equal(true, EquationText.ValidateGlobalName("a\"b") != null);
+            Equal(true, EquationText.ValidateGlobalName("D1@Schets1") != null);
+            Equal(null, EquationText.ValidateExpression("\"Lengte\" * 2"));
+            Equal(true, EquationText.ValidateExpression(" ") != null);
+            Equal(true, EquationText.ValidateExpression("\"Lengte * 2") != null);
+            Equal(true, EquationText.ValidateExpression("2 'noot") != null);
+        });
         Console.WriteLine(tests + " tests; " + failures + " failed.");
         return failures == 0 ? 0 : 1;
     }

@@ -49,6 +49,7 @@
     <Compile Include="Core\SheetsPayload.cs" />
     <Compile Include="Core\FileNameRule.cs" />
     <Compile Include="Core\VersionCheck.cs" />
+    <Compile Include="Core\EquationText.cs" />
     <Compile Include="Infrastructure\UpdateChecker.cs" />
     <Compile Include="Infrastructure\Settings.cs" />
     <Compile Include="Infrastructure\TaskPaneIcons.cs" />
@@ -57,8 +58,10 @@
     <Compile Include="SolidWorks\SwBomReader.cs" />
     <Compile Include="SolidWorks\SwPropertyWriter.cs" />
     <Compile Include="SolidWorks\AutoPropertyFiller.cs" />
+    <Compile Include="SolidWorks\SwEquations.cs" />
     <Compile Include="UI\BomForm.cs" />
     <Compile Include="UI\BomPanel.cs" />
+    <Compile Include="UI\EquationsPanel.cs" />
     <Compile Include="UI\OptionsForm.cs" />
     <Compile Include="Addin.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
@@ -83,6 +86,24 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Assets\TaskPane128.bmp">
       <LogicalName>SupplierBom.Assets.TaskPane128.bmp</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Assets\Equations20.bmp">
+      <LogicalName>SupplierBom.Assets.Equations20.bmp</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Assets\Equations32.bmp">
+      <LogicalName>SupplierBom.Assets.Equations32.bmp</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Assets\Equations40.bmp">
+      <LogicalName>SupplierBom.Assets.Equations40.bmp</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Assets\Equations64.bmp">
+      <LogicalName>SupplierBom.Assets.Equations64.bmp</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Assets\Equations96.bmp">
+      <LogicalName>SupplierBom.Assets.Equations96.bmp</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Assets\Equations128.bmp">
+      <LogicalName>SupplierBom.Assets.Equations128.bmp</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
