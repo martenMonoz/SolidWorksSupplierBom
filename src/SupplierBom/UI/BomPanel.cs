@@ -481,6 +481,15 @@ namespace SupplierBom.UI
                             "herbouw en sla op, en klik dan op Vernieuwen.\n\n" + displayed[i].Problem;
                     continue;
                 }
+                if (displayed[i].HasMismatch && !context)
+                {
+                    // Oranje = ingevulde waarde past niet bij de bestandsnaam (vaak een gekopieerd part).
+                    grid.Rows[i].DefaultCellStyle.BackColor = Color.FromArgb(255, 235, 205);
+                    foreach (DataGridViewCell cell in grid.Rows[i].Cells)
+                        cell.ToolTipText = displayed[i].Mismatch +
+                            "\nCorrigeer met Invullen vanuit bestandsnaam, of dubbelklik om het bestand te openen.";
+                    continue;
+                }
                 if (displayed[i].AutoFilled)
                 {
                     // Cursief = waarde komt uit de bestandsnaam, niet uit een Custom Property.
@@ -501,6 +510,9 @@ namespace SupplierBom.UI
                         " stuks. Elke export maakt een nieuw Google Sheets-bestand.");
                 if (snapshot != null && snapshot.ProblemCount > 0)
                     status.Text += "\n⚠ " + snapshot.ProblemCount + " componenten konden niet worden uitgelezen (rood, wijs aan voor de reden).";
+                if (snapshot != null && snapshot.MismatchCount > 0)
+                    status.Text += "\n⚠ " + snapshot.MismatchCount +
+                        " artikelen wijken af van hun bestandsnaam (oranje). Corrigeer met Invullen vanuit bestandsnaam.";
                 if (snapshot != null && snapshot.AutoFilledCount > 0)
                     status.Text += "\n" + snapshot.AutoFilledCount + " artikelen aangevuld uit de bestandsnaam (cursief).";
                 if (snapshot != null && snapshot.MissingSupplierCount > 0)
@@ -674,24 +686,44 @@ namespace SupplierBom.UI
                 var writer = new SwPropertyWriter(application);
                 List<SwPropertyWriter.Pending> plan;
                 UseWaitCursor = true;
-                try { plan = writer.Plan(settings.Bom); }
+                try { plan = writer.Plan(settings.Bom, true); }
                 finally { UseWaitCursor = false; }
                 if (plan.Count == 0)
                 {
                     MessageBox.Show(this,
-                        "Er zijn geen lege velden gevonden bij bestanden met een naam als 'Leverancier-artikelnummer'.\n\n" +
+                        "Er zijn geen lege of afwijkende velden gevonden bij bestanden met een naam als 'Leverancier-artikelnummer'.\n\n" +
                         "Controleer de leverancierslijst bij Instellingen > Leveranciers.",
                         "Invullen vanuit bestandsnaam", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 var lines = plan.Take(15).Select(p => "• " + p.FileName + "  →  " +
                     string.Join(", ", p.Slots.Select(x => x.ToString())) + (p.ReadOnly ? "  (alleen-lezen, wordt overgeslagen)" : ""));
-                string message = plan.Count + " bestanden krijgen een ingevulde Custom Property:\n\n" +
-                    string.Join("\n", lines) + (plan.Count > 15 ? "\n… en " + (plan.Count - 15) + " meer." : "") +
-                    "\n\nAlleen lege velden worden gevuld; bestaande waarden blijven staan.\n" +
-                    "De bestanden worden niet automatisch opgeslagen. Doorgaan?";
-                if (MessageBox.Show(this, message, "Invullen vanuit bestandsnaam",
-                    MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+                string list = string.Join("\n", lines) + (plan.Count > 15 ? "\n… en " + (plan.Count - 15) + " meer." : "");
+                int corrections = plan.Sum(p => p.Slots.Count(x => x.IsCorrection));
+                if (corrections == 0)
+                {
+                    string message = plan.Count + " bestanden krijgen een ingevulde Custom Property:\n\n" + list +
+                        "\n\nAlleen lege velden worden gevuld; bestaande waarden blijven staan. Doorgaan?";
+                    if (MessageBox.Show(this, message, "Invullen vanuit bestandsnaam",
+                        MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+                }
+                else
+                {
+                    string message = plan.Count + " bestanden krijgen een ingevulde of gecorrigeerde Custom Property:\n\n" + list +
+                        "\n\n" + corrections + " velden hebben nu een waarde die afwijkt van de bestandsnaam (oud → nieuw).\n\n" +
+                        "Ja: lege velden invullen én afwijkende waarden corrigeren.\n" +
+                        "Nee: alleen lege velden invullen.\n" +
+                        "Annuleren: niets wijzigen.";
+                    var choice = MessageBox.Show(this, message, "Invullen vanuit bestandsnaam",
+                        MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                    if (choice == DialogResult.Cancel) return;
+                    if (choice == DialogResult.No)
+                    {
+                        foreach (var p in plan) p.Slots.RemoveAll(x => x.IsCorrection);
+                        plan = plan.Where(p => p.Slots.Count > 0).ToList();
+                        if (plan.Count == 0) return;
+                    }
+                }
                 var outcome = writer.Apply(plan, settings.Bom);
                 string report = outcome.Written + " bestanden bijgewerkt.";
                 if (outcome.Written > 0)

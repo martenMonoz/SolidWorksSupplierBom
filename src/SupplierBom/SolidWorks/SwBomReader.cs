@@ -198,6 +198,7 @@ namespace SupplierBom.SolidWorks
                 Data.AutoFilled = false;
                 // Lege velden aanvullen uit een naam als "Leverancier-artikelnummer".
                 FileNameRule.Apply(Data, options);
+                Data.Mismatch = FileNameRule.Mismatch(Data, options.KnownSuppliers);
                 if (string.IsNullOrWhiteSpace(Data.PartNumber))
                     Data.PartNumber = Path.GetFileNameWithoutExtension(Data.FileName);
                 Data.Description = properties.Description;

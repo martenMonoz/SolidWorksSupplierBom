@@ -21,9 +21,12 @@ namespace SupplierBom.SolidWorks
             public string Configuration;   // "" = algemeen (tabblad Custom)
             public string Name;
             public string Value;
+            public string OldValue;         // null = veld was leeg; anders wordt een afwijkende waarde gecorrigeerd
+            public bool IsCorrection => OldValue != null;
             public override string ToString()
             {
-                return Name + (Configuration.Length == 0 ? "" : " (" + Configuration + ")") + ": " + Value;
+                return Name + (Configuration.Length == 0 ? "" : " (" + Configuration + ")") + ": " +
+                    (IsCorrection ? "'" + OldValue + "' → " : "") + Value;
             }
         }
 
@@ -48,7 +51,7 @@ namespace SupplierBom.SolidWorks
         private readonly SldWorks application;
         public SwPropertyWriter(SldWorks application) { this.application = application; }
 
-        public List<Pending> Plan(BomOptions options)
+        public List<Pending> Plan(BomOptions options, bool correct = false)
         {
             options.Validate();
             if (options.KnownSuppliers.Length == 0)
@@ -61,7 +64,7 @@ namespace SupplierBom.SolidWorks
             if (document.GetType() == (int)swDocumentTypes_e.swDocPART)
             {
                 // In een part: alleen dit bestand zelf.
-                var single = PlanDocument(document, options);
+                var single = PlanDocument(document, options, correct);
                 return single == null ? new List<Pending>() : new List<Pending> { single };
             }
             if (document.GetType() != (int)swDocumentTypes_e.swDocASSEMBLY)
@@ -81,14 +84,15 @@ namespace SupplierBom.SolidWorks
             var plan = new List<Pending>();
             foreach (var pair in documents.OrderBy(p => Path.GetFileName(p.Key), StringComparer.OrdinalIgnoreCase))
             {
-                var pending = PlanDocument(pair.Value, options);
+                var pending = PlanDocument(pair.Value, options, correct);
                 if (pending != null) plan.Add(pending);
             }
             return plan;
         }
 
         // Bepaalt voor één bestand wat er ingevuld moet worden; null = niets te doen.
-        public static Pending PlanDocument(ModelDoc2 model, BomOptions options)
+        // correct = ook ingevulde waarden die afwijken van de bestandsnaam opnemen (als correctie).
+        public static Pending PlanDocument(ModelDoc2 model, BomOptions options, bool correct = false)
         {
             string path = model.GetPathName();
             if (string.IsNullOrWhiteSpace(path)) return null;      // nog niet opgeslagen: geen bestandsnaam
@@ -111,12 +115,12 @@ namespace SupplierBom.SolidWorks
 
             var pending = new Pending { Document = model, FileName = fileName, ReadOnly = model.IsOpenedReadOnly() };
             // Leverancier: lege velden aanvullen als er nog geen leverancier is of als die gelijk is aan de naam.
-            bool supplierAgrees = currentSupplier.Length == 0 ||
+            bool supplierAgrees = correct || currentSupplier.Length == 0 ||
                 string.Equals(currentSupplier, match.Supplier, StringComparison.OrdinalIgnoreCase);
-            if (supplierAgrees && AddSlots(pending.Slots, managers, supplierNames, match.Supplier))
+            if (supplierAgrees && AddSlots(pending.Slots, managers, supplierNames, match.Supplier, correct))
                 pending.Supplier = match.Supplier;
             // Artikelnummer alleen bij dezelfde leverancier, zodat het nooit aan een andere leverancier hangt.
-            if (supplierAgrees && AddSlots(pending.Slots, managers, articleNames, match.PartNumber))
+            if (supplierAgrees && AddSlots(pending.Slots, managers, articleNames, match.PartNumber, correct))
                 pending.PartNumber = match.PartNumber;
             return pending.Slots.Count == 0 ? null : pending;
         }
@@ -124,7 +128,7 @@ namespace SupplierBom.SolidWorks
         // Vult bestaande lege velden met een van de namen; bestaat er geen enkel veld met die namen
         // en ook nergens een waarde, dan wordt een algemeen veld met de eerste naam aangemaakt.
         private static bool AddSlots(List<Slot> slots, List<KeyValuePair<string, CustomPropertyManager>> managers,
-            string[] names, string value)
+            string[] names, string value, bool correct)
         {
             bool exists = false, filled = false;
             int before = slots.Count;
@@ -133,8 +137,15 @@ namespace SupplierBom.SolidWorks
                 foreach (string name in ExistingNames(pair.Value, names))
                 {
                     exists = true;
-                    if (ReadValue(pair.Value, name).Length > 0) filled = true;
-                    else slots.Add(new Slot { Configuration = pair.Key, Name = name, Value = value });
+                    string current = ReadValue(pair.Value, name);
+                    if (current.Length == 0)
+                        slots.Add(new Slot { Configuration = pair.Key, Name = name, Value = value });
+                    else
+                    {
+                        filled = true;
+                        if (correct && !string.Equals(current, value, StringComparison.OrdinalIgnoreCase))
+                            slots.Add(new Slot { Configuration = pair.Key, Name = name, Value = value, OldValue = current });
+                    }
                 }
             }
             if (!exists && !filled)

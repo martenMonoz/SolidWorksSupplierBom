@@ -1,6 +1,6 @@
 # SOLIDWORKS 2024: stuklijst per leverancier
 
-Versie 0.8.2 — C#-broncode voor een SOLIDWORKS 2024-add-in op Windows x64, met Top-level only, Parts only en Indented, instelbare kolommen, automatisch invullen van leverancier en artikelnummer vanuit de bestandsnaam, Monoz Task Pane-icoon en Google Sheets-export.
+Versie 0.9.0 — C#-broncode voor een SOLIDWORKS 2024-add-in op Windows x64, met Top-level only, Parts only en Indented, instelbare kolommen, automatisch invullen van leverancier en artikelnummer vanuit de bestandsnaam, Monoz Task Pane-icoon en Google Sheets-export.
 
 **Snel installeren:** pak de ZIP uit en dubbelklik op **INSTALLEREN.cmd**. Dat bouwt, test, installeert en zet automatisch laden aan. Zie **SNELSTART-2024.md**. De handmatige route hieronder blijft beschikbaar.
 
@@ -146,6 +146,11 @@ Kies een van de drie BOM-types zoals beschreven bij **BOM-type kiezen**. De leve
 Onderdrukte componenten en **Exclude from BOM** worden overgeslagen, inclusief hun onderliggende tak. Envelope-componenten tellen alleen mee als je dat inschakelt. Verborgen maar geladen onderdelen tellen wel mee.
 
 De telling betreft **componentinstanties in stuks**. Dit is een eigen leveranciersstuklijst op basis van de samenstellingsstructuur. Tekening-BOM-opmaak, Hide/Promote-instellingen van bestaande BOM-tabellen, alternatieve BOM-eenheden, laslijsten, plaatwerklengtes, PDM-gegevens en component-specifieke leveranciersoverrides worden niet verwerkt.
+
+## Nieuw in 0.9.0
+
+- **Afwijkingen van de bestandsnaam zichtbaar.** Heet een bestand `Alux-3030x590` maar staat er een ander artikelnummer (of een andere leverancier) in de Custom Properties, bijvoorbeeld omdat het part van `Alux-3030x100` is gekopieerd? Dan wordt de regel in de stuklijst **oranje**; wijs hem aan voor de details.
+- **Corrigeren met Invullen vanuit bestandsnaam.** De knop toont nu ook de afwijkende velden (oud → nieuw) en vraagt: **Ja** = lege velden invullen én afwijkingen corrigeren, **Nee** = alleen lege velden invullen. Het automatisch invullen bij openen overschrijft nooit iets.
 
 ## Nieuw in 0.8.2
 

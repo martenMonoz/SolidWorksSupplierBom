@@ -312,6 +312,22 @@ internal static class Program
             var rows = BomCollector.Collect(new[] { part, Part("bolt", "A") }, new BomOptions());
             Equal(1, Snapshot(rows.ToArray()).AutoFilledCount);
         });
+        Run("A filled article number that differs from the file name is reported", () =>
+        {
+            var suppliers = new[] { "Alux" };
+            Equal(true, FileNameRule.Mismatch(new ComponentData { FileName = "Alux-3030x590.sldprt", Supplier = "Alux", PartNumber = "3030x100" }, suppliers).Length > 0);
+            Equal("", FileNameRule.Mismatch(new ComponentData { FileName = "Alux-3030x590.sldprt", Supplier = "Alux", PartNumber = "3030X590" }, suppliers));
+            Equal("", FileNameRule.Mismatch(new ComponentData { FileName = "Alux-3030x590.sldprt", Supplier = "", PartNumber = "" }, suppliers));
+            Equal("", FileNameRule.Mismatch(new ComponentData { FileName = "Bracket.sldprt", Supplier = "Alux", PartNumber = "3030x100" }, suppliers));
+            Equal(true, FileNameRule.Mismatch(new ComponentData { FileName = "Alux-3030x590.sldprt", Supplier = "Item", PartNumber = "3030x590" }, suppliers).Length > 0);
+        });
+        Run("Mismatches are carried into BOM rows", () =>
+        {
+            var part = Part("3030x100", "Alux");
+            part.Data.Mismatch = "differs";
+            var rows = BomCollector.Collect(new[] { part }, new BomOptions());
+            Equal("differs", rows.Single().Mismatch);
+        });
         Run("Release tags are compared with the installed version", () =>
         {
             Equal(true, VersionCheck.IsNewer("v0.7.3", "0.7.2.0"));

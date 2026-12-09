@@ -73,6 +73,8 @@ namespace SupplierBom.Core
         public bool Envelope { get; set; }
         public bool IsAssembly { get; set; }
         public bool AutoFilled { get; set; }
+        // Niet leeg = ingevulde leverancier/artikelnummer wijkt af van de bestandsnaam.
+        public string Mismatch { get; set; } = "";
     }
 
     public sealed class BomRow
@@ -90,6 +92,8 @@ namespace SupplierBom.Core
         public int Level { get; set; }
         public bool IsAssembly { get; set; }
         public bool AutoFilled { get; set; }
+        public string Mismatch { get; set; } = "";
+        public bool HasMismatch => !string.IsNullOrEmpty(Mismatch);
         // Niet leeg = dit component kon niet (volledig) worden uitgelezen.
         public string Problem { get; set; } = "";
         public bool HasProblem => !string.IsNullOrEmpty(Problem);
@@ -111,6 +115,7 @@ namespace SupplierBom.Core
         public int MissingSupplierCount => Rows.Count(r => !r.HasProblem && string.IsNullOrWhiteSpace(r.Supplier));
         public int AutoFilledCount => Rows.Count(r => r.AutoFilled);
         public int ProblemCount => Rows.Count(r => r.HasProblem);
+        public int MismatchCount => Rows.Count(r => !r.HasProblem && r.HasMismatch);
     }
 
     public sealed class BomLimitException : InvalidOperationException
@@ -187,7 +192,8 @@ namespace SupplierBom.Core
                     FileName = item.FileName ?? "",
                     DocumentId = item.DocumentId,
                     IsAssembly = item.IsAssembly,
-                    AutoFilled = item.AutoFilled
+                    AutoFilled = item.AutoFilled,
+                    Mismatch = item.Mismatch ?? ""
                 };
                 node = new RowNode { Row = row };
                 rows.Add(key, node);

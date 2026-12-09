@@ -65,6 +65,22 @@ namespace SupplierBom.Core
             return changed;
         }
 
+        // Geeft een omschrijving als een ingevulde leverancier of een ingevuld artikelnummer afwijkt van
+        // een bestandsnaam als "Leverancier-artikelnummer" (bijv. een gekopieerd part met een oude waarde).
+        public static string Mismatch(ComponentData data, IEnumerable<string> suppliers)
+        {
+            if (data == null) return "";
+            var match = TryParse(data.FileName, suppliers);
+            if (match == null) return "";
+            string supplier = (data.Supplier ?? "").Trim();
+            string article = (data.PartNumber ?? "").Trim();
+            if (supplier.Length > 0 && !string.Equals(supplier, match.Supplier, StringComparison.OrdinalIgnoreCase))
+                return "Leverancier '" + supplier + "' wijkt af van de bestandsnaam (" + match.Supplier + ").";
+            if (article.Length > 0 && !string.Equals(article, match.PartNumber, StringComparison.OrdinalIgnoreCase))
+                return "Artikelnummer '" + article + "' wijkt af van de bestandsnaam (" + match.PartNumber + ").";
+            return "";
+        }
+
         public static string[] Clean(IEnumerable<string> suppliers)
         {
             return (suppliers ?? Enumerable.Empty<string>())
