@@ -376,6 +376,16 @@ internal static class Program
             Equal(true, EquationText.ValidateExpression("\"Lengte * 2") != null);
             Equal(true, EquationText.ValidateExpression("2 'noot") != null);
         });
+        Run("Typed expressions lose a leading = and get the known name casing", () =>
+        {
+            var known = new[] { "Length", "D1@Schets1" };
+            Equal("(\"Length\"/2)-50", EquationText.NormalizeExpression("=(\"length\"/2)-50", known));
+            Equal("\"D1@Schets1\" * 2", EquationText.NormalizeExpression(" == \"d1@schets1\" * 2", known));
+            Equal("\"Onbekend\" + 1", EquationText.NormalizeExpression("\"Onbekend\" + 1", known));
+            Equal("\"verlenging\" = (\"Length\"/2)-50 '-",
+                EquationText.Compose(EquationText.Quote("verlenging"), EquationText.NormalizeExpression("=(\"length\"/2)-50", known), "-"));
+            Equal(1, EquationText.UnknownReferences("\"Onbekend\" + \"length\" + \"D2@Schets1\"", known).Count);
+        });
         Console.WriteLine(tests + " tests; " + failures + " failed.");
         return failures == 0 ? 0 : 1;
     }

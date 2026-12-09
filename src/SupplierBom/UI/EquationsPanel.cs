@@ -55,7 +55,7 @@ namespace SupplierBom.UI
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 60));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 90));
             heading.Font = new Font(Font, FontStyle.Bold);
             heading.Text = "Open een part of assembly.";
             layout.Controls.Add(heading, 0, 0);
@@ -409,7 +409,9 @@ namespace SupplierBom.UI
         {
             if (!apply.Enabled) return;
             if (!EnsureSameDocument()) return;
-            string problem = EquationText.ValidateExpression(expression.Text);
+            var known = rows.Select(r => r.Text.Name).ToList();
+            string typed = EquationText.NormalizeExpression(expression.Text, known);
+            string problem = EquationText.ValidateExpression(typed);
             if (adding && problem == null) problem = EquationText.ValidateGlobalName(name.Text);
             if (problem != null) { ShowError(problem); return; }
             try
@@ -422,8 +424,9 @@ namespace SupplierBom.UI
                         ShowError("Er bestaat al een globale variabele \"" + newName + "\".");
                         return;
                     }
-                    string equation = EquationText.Compose(EquationText.Quote(newName), expression.Text, comment.Text);
-                    SwEquations.Add(document, equation);
+                    string equation = EquationText.Compose(EquationText.Quote(newName), typed, comment.Text);
+                    try { SwEquations.Add(document, equation); }
+                    catch (Exception failure) { ShowError(failure.Message + Hint(typed, known)); return; }
                     adding = false;
                     dirty = false;
                     editing = null;
@@ -435,7 +438,7 @@ namespace SupplierBom.UI
                     return;
                 }
                 var row = editing;
-                string changed = EquationText.Compose(row.Text.Left, expression.Text, comment.Text);
+                string changed = EquationText.Compose(row.Text.Left, typed, comment.Text);
                 string result = SwEquations.Change(document, row.Index, row.Raw, changed);
                 int select = row.Index;
                 dirty = false;
@@ -449,9 +452,15 @@ namespace SupplierBom.UI
                 status.ForeColor = accepted ? SystemColors.ControlText : Color.Firebrick;
                 status.Text = accepted
                     ? row.Text.Name + " bijgewerkt" + Evaluated(updated) + ". Sla het document op om dit te bewaren."
-                    : "SOLIDWORKS heeft de wijziging niet overgenomen. Controleer de uitdrukking (namen tussen aanhalingstekens, eenheden).";
+                    : "SOLIDWORKS heeft de wijziging niet overgenomen:\n" + changed + Hint(typed, known);
             }
             catch (Exception error) { ShowError(error.Message); }
+        }
+
+        private static string Hint(string typed, IEnumerable<string> known)
+        {
+            var unknown = EquationText.UnknownReferences(typed, known);
+            return unknown.Count == 0 ? "" : "\nOnbekende naam: \"" + string.Join("\", \"", unknown) + "\".";
         }
 
         private static string Evaluated(SwEquations.Row row)

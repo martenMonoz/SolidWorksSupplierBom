@@ -62,8 +62,16 @@ namespace SupplierBom.SolidWorks
         public static string Add(ModelDoc2 document, string equation)
         {
             var manager = Manager(document);
-            int index = manager.Add3(-1, equation, true, (int)swInConfigurationOpts_e.swAllConfiguration, null);
-            if (index < 0) throw new InvalidOperationException("SOLIDWORKS heeft de vergelijking niet toegevoegd. Controleer de naam en de uitdrukking.");
+            int before = manager.GetCount();
+            int all = (int)swInConfigurationOpts_e.swAllConfiguration;
+            // -1 betekent "achteraan"; lukt dat niet, dan expliciet op de laatste positie,
+            // en als laatste de oudere aanroep (gebruikt de huidige configuratie-instelling).
+            int index = Try(() => manager.Add3(-1, equation, true, all, null));
+            if (index < 0 && manager.GetCount() == before) index = Try(() => manager.Add3(before, equation, true, all, null));
+            if (index < 0 && manager.GetCount() == before) index = Try(() => manager.Add2(before, equation, true));
+            if (index < 0 && manager.GetCount() > before) index = manager.GetCount() - 1;
+            if (index < 0)
+                throw new InvalidOperationException("SOLIDWORKS heeft de vergelijking niet toegevoegd:\n" + equation);
             return Finish(document, manager, index);
         }
 
@@ -82,6 +90,12 @@ namespace SupplierBom.SolidWorks
             EnsureUnchanged(manager, index, expected);
             manager.set_Suppression(index, suppressed);
             Rebuild(document, manager);
+        }
+
+        private static int Try(Func<int> add)
+        {
+            try { return add(); }
+            catch { return -1; }
         }
 
         private static void EnsureUnchanged(EquationMgr manager, int index, string expected)

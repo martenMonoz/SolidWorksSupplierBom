@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace SupplierBom.Core
@@ -46,6 +48,54 @@ namespace SupplierBom.Core
             string note = (comment ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
             if (note.Length > 0) builder.Append(" '").Append(note);
             return builder.ToString();
+        }
+
+        // Wat de gebruiker als uitdrukking typt: een = vooraan (zoals in Excel) wordt weggelaten,
+        // en namen tussen aanhalingstekens krijgen de schrijfwijze van een bestaande variabele
+        // of maat als die alleen in hoofdletters verschilt ("length" wordt "Length").
+        public static string NormalizeExpression(string expression, IEnumerable<string> knownNames)
+        {
+            string value = (expression ?? "").Trim();
+            while (value.StartsWith("=")) value = value.Substring(1).TrimStart();
+            var names = (knownNames ?? Enumerable.Empty<string>()).Where(n => !string.IsNullOrEmpty(n)).ToList();
+            if (names.Count == 0) return value;
+            var builder = new StringBuilder();
+            int position = 0;
+            while (position < value.Length)
+            {
+                int open = value.IndexOf('"', position);
+                int close = open < 0 ? -1 : value.IndexOf('"', open + 1);
+                if (close < 0) { builder.Append(value.Substring(position)); break; }
+                builder.Append(value, position, open - position + 1);
+                string reference = value.Substring(open + 1, close - open - 1);
+                if (!names.Contains(reference, StringComparer.Ordinal))
+                {
+                    string match = names.FirstOrDefault(n => string.Equals(n, reference, StringComparison.OrdinalIgnoreCase));
+                    if (match != null) reference = match;
+                }
+                builder.Append(reference).Append('"');
+                position = close + 1;
+            }
+            return builder.ToString();
+        }
+
+        // Namen tussen aanhalingstekens in de uitdrukking die niet als variabele of maat bekend zijn.
+        public static List<string> UnknownReferences(string expression, IEnumerable<string> knownNames)
+        {
+            var names = new HashSet<string>(knownNames ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+            var unknown = new List<string>();
+            string value = expression ?? "";
+            int position = 0;
+            while (true)
+            {
+                int open = value.IndexOf('"', position);
+                int close = open < 0 ? -1 : value.IndexOf('"', open + 1);
+                if (close < 0) break;
+                string reference = value.Substring(open + 1, close - open - 1);
+                if (!names.Contains(reference) && reference.IndexOf('@') < 0 && !unknown.Contains(reference)) unknown.Add(reference);
+                position = close + 1;
+            }
+            return unknown;
         }
 
         public static string Quote(string name) { return "\"" + (name ?? "").Trim() + "\""; }

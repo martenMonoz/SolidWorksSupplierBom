@@ -1,6 +1,6 @@
 # SOLIDWORKS 2024: stuklijst per leverancier
 
-Versie 0.10.0 — C#-broncode voor een SOLIDWORKS 2024-add-in op Windows x64, met Top-level only, Parts only en Indented, instelbare kolommen, automatisch invullen van leverancier en artikelnummer vanuit de bestandsnaam, Monoz Task Pane-icoon, Google Sheets-export en een Task Pane-tab met vergelijkingen (Equations).
+Versie 0.10.1 — C#-broncode voor een SOLIDWORKS 2024-add-in op Windows x64, met Top-level only, Parts only en Indented, instelbare kolommen, automatisch invullen van leverancier en artikelnummer vanuit de bestandsnaam, Monoz Task Pane-icoon, Google Sheets-export en een Task Pane-tab met vergelijkingen (Equations).
 
 **Snel installeren:** pak de ZIP uit en dubbelklik op **INSTALLEREN.cmd**. Dat bouwt, test, installeert en zet automatisch laden aan. Zie **SNELSTART-2024.md**. De handmatige route hieronder blijft beschikbaar.
 
@@ -146,6 +146,11 @@ Kies een van de drie BOM-types zoals beschreven bij **BOM-type kiezen**. De leve
 Onderdrukte componenten en **Exclude from BOM** worden overgeslagen, inclusief hun onderliggende tak. Envelope-componenten tellen alleen mee als je dat inschakelt. Verborgen maar geladen onderdelen tellen wel mee.
 
 De telling betreft **componentinstanties in stuks**. Dit is een eigen leveranciersstuklijst op basis van de samenstellingsstructuur. Tekening-BOM-opmaak, Hide/Promote-instellingen van bestaande BOM-tabellen, alternatieve BOM-eenheden, laslijsten, plaatwerklengtes, PDM-gegevens en component-specifieke leveranciersoverrides worden niet verwerkt.
+
+## Nieuw in 0.10.1
+
+- **Nieuwe variabele toevoegen werkt nu ook met een = vooraan**, zoals `=("length"/2)-50`: de = wordt weggelaten. Namen tussen aanhalingstekens krijgen de schrijfwijze van de bestaande variabele (`"length"` wordt `"Length"`).
+- Lukt toevoegen of wijzigen niet, dan toont het paneel de volledige vergelijking die naar SOLIDWORKS ging, en welke namen onbekend zijn.
 
 ## Nieuw in 0.10.0
 
