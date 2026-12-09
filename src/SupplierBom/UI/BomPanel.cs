@@ -25,6 +25,8 @@ namespace SupplierBom.UI
         private readonly ComboBox bomType = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
         private readonly DataGridView grid = new DataGridView();
         private readonly Button refresh = new Button { Text = "Stuklijst vernieuwen", AutoSize = true };
+        private readonly Button update = new Button { AutoSize = true, Visible = false, BackColor = Color.FromArgb(255, 236, 179), UseVisualStyleBackColor = false };
+        private string updateUrl;
         private readonly Button options = new Button { Text = "Instellingen", AutoSize = true };
         private readonly Button fillProperties = new Button { Text = "Invullen vanuit bestandsnaam", AutoSize = true };
         private readonly Button export = new Button { Text = "Selectie naar Google Sheets", AutoSize = true, Enabled = false };
@@ -83,6 +85,7 @@ namespace SupplierBom.UI
             tools.Controls.Add(refresh);
             tools.Controls.Add(options);
             tools.Controls.Add(fillProperties);
+            tools.Controls.Add(update);
             filters.Controls.Add(tools, 0, 0);
             var supplierFilter = new TableLayoutPanel
             {
@@ -239,11 +242,35 @@ namespace SupplierBom.UI
             openFile.Click += delegate { OpenSelected(); };
             export.Click += ExportClicked;
             cancelExport.Click += delegate { exportCancellation?.Cancel(); };
+            update.Click += delegate
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo(updateUrl ?? UpdateChecker.LatestPage) { UseShellExecute = true });
+                    MessageBox.Show(this, "De nieuwe versie wordt gedownload.\n\nSluit SOLIDWORKS, pak de ZIP uit en dubbelklik op INSTALLEREN.cmd.",
+                        "Update", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (Exception error) { ShowError(error.Message); }
+            };
+            HandleCreated += delegate { CheckForUpdate(); };
             link.Click += delegate
             {
                 try { Process.Start(new ProcessStartInfo(lastUrl) { UseShellExecute = true }); }
                 catch (Exception error) { ShowError(error.Message); }
             };
+        }
+
+        private async void CheckForUpdate()
+        {
+            try
+            {
+                var found = await UpdateChecker.CheckAsync();
+                if (found == null || shutdown || IsDisposed) return;
+                updateUrl = found.DownloadUrl;
+                update.Text = "Update naar " + found.Tag;
+                update.Visible = true;
+            }
+            catch { }   // een mislukte updatecontrole mag de plugin nooit hinderen
         }
 
         public bool TryClose()

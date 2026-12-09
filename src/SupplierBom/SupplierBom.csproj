@@ -46,6 +46,8 @@
     <Compile Include="Core\Bom.cs" />
     <Compile Include="Core\SheetsPayload.cs" />
     <Compile Include="Core\FileNameRule.cs" />
+    <Compile Include="Core\VersionCheck.cs" />
+    <Compile Include="Infrastructure\UpdateChecker.cs" />
     <Compile Include="Infrastructure\Settings.cs" />
     <Compile Include="Infrastructure\TaskPaneIcons.cs" />
     <Compile Include="Infrastructure\GoogleOAuth.cs" />

@@ -312,6 +312,15 @@ internal static class Program
             var rows = BomCollector.Collect(new[] { part, Part("bolt", "A") }, new BomOptions());
             Equal(1, Snapshot(rows.ToArray()).AutoFilledCount);
         });
+        Run("Release tags are compared with the installed version", () =>
+        {
+            Equal(true, VersionCheck.IsNewer("v0.7.3", "0.7.2.0"));
+            Equal(true, VersionCheck.IsNewer("v0.10.0", "0.9.9.0"));
+            Equal(false, VersionCheck.IsNewer("v0.7.2", "0.7.2.0"));
+            Equal(false, VersionCheck.IsNewer("v0.7.1", "0.7.2.0"));
+            Equal(false, VersionCheck.IsNewer("latest", "0.7.2.0"));
+            Equal(false, VersionCheck.IsNewer("", "0.7.2.0"));
+        });
         Console.WriteLine(tests + " tests; " + failures + " failed.");
         return failures == 0 ? 0 : 1;
     }

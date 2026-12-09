@@ -6,6 +6,6 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyCompany("SupplierBom")]
 [assembly: AssemblyProduct("SupplierBom")]
 [assembly: AssemblyVersion("0.1.1.0")]
-[assembly: AssemblyFileVersion("0.7.2.0")]
+[assembly: AssemblyFileVersion("0.7.3.0")]
 [assembly: ComVisible(false)]
 [assembly: Guid("30e138ac-4c17-47f1-b0a7-8eb496a9e552")]

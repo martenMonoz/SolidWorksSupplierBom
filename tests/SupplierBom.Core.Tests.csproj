@@ -16,6 +16,7 @@
     <Compile Include="..\src\SupplierBom\Core\Bom.cs"><Link>Core\Bom.cs</Link></Compile>
     <Compile Include="..\src\SupplierBom\Core\SheetsPayload.cs"><Link>Core\SheetsPayload.cs</Link></Compile>
     <Compile Include="..\src\SupplierBom\Core\FileNameRule.cs"><Link>Core\FileNameRule.cs</Link></Compile>
+    <Compile Include="..\src\SupplierBom\Core\VersionCheck.cs"><Link>Core\VersionCheck.cs</Link></Compile>
     <Compile Include="Program.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
