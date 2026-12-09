@@ -31,7 +31,7 @@ namespace SupplierBom.UI
         private readonly Button cancelExport = new Button { Text = "Export annuleren", AutoSize = true, Enabled = false };
         private readonly Button copy = new Button { Text = "Kopiëren", AutoSize = true, Enabled = false };
         private readonly Button openFile = new Button { Text = "Openen", AutoSize = true, Enabled = false };
-        private readonly LinkLabel link = new LinkLabel { Text = "Laatste export openen", AutoSize = true, Visible = false };
+        private readonly Button link = new Button { Text = "Laatste export openen", AutoSize = true, Visible = false };
         private string lastUrl;
         private Font italicFont;
         private int lastClickRow = -1;
@@ -158,7 +158,6 @@ namespace SupplierBom.UI
             actions.Controls.Add(copy);
             actions.Controls.Add(openFile);
             actions.Controls.Add(cancelExport);
-            link.Margin = new Padding(18, 8, 0, 0);
             actions.Controls.Add(link);
             layout.Controls.Add(actions, 0, 4);
             Controls.Add(layout);
@@ -240,7 +239,7 @@ namespace SupplierBom.UI
             openFile.Click += delegate { OpenSelected(); };
             export.Click += ExportClicked;
             cancelExport.Click += delegate { exportCancellation?.Cancel(); };
-            link.LinkClicked += delegate
+            link.Click += delegate
             {
                 try { Process.Start(new ProcessStartInfo(lastUrl) { UseShellExecute = true }); }
                 catch (Exception error) { ShowError(error.Message); }
@@ -293,7 +292,10 @@ namespace SupplierBom.UI
             try
             {
                 var document = application.ActiveDoc as ModelDoc2;
-                if (document != null && document.GetType() == (int)swDocumentTypes_e.swDocASSEMBLY)
+                bool isAssembly = document != null && document.GetType() == (int)swDocumentTypes_e.swDocASSEMBLY;
+                // Vernieuwen heeft alleen zin bij een samenstelling.
+                refresh.Visible = isAssembly;
+                if (isAssembly)
                 {
                     RefreshSafely();
                     return;
