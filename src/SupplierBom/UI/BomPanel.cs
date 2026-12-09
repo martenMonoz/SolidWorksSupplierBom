@@ -677,7 +677,7 @@ namespace SupplierBom.UI
                     report += "\n\nFouten:\n" + string.Join("\n", outcome.Errors.Take(10));
                 MessageBox.Show(this, report, "Invullen vanuit bestandsnaam", MessageBoxButtons.OK,
                     outcome.Errors.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
-                RefreshSafely();
+                RefreshForActiveAssembly();   // in een part geen melding over een samenstelling
             }
             catch (Exception error) { ShowError(error.Message); }
         }
