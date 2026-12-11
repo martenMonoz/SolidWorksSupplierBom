@@ -30,6 +30,9 @@ namespace SupplierBom.UI
         private bool updateScheduled;
         private readonly Button options = new Button { Text = "Instellingen", AutoSize = true };
         private readonly Button fillProperties = new Button { Text = "Invullen vanuit bestandsnaam", AutoSize = true };
+        private readonly Button prices = new Button { Text = "Prijzen bijwerken", AutoSize = true };
+        private readonly Action pricesChanged;
+        private bool priceRefreshQueued;
         private readonly Button export = new Button { Text = "Selectie naar Google Sheets", AutoSize = true, Enabled = false };
         private readonly Button cancelExport = new Button { Text = "Export annuleren", AutoSize = true, Enabled = false };
         private readonly Button copy = new Button { Text = "Kopiëren", AutoSize = true, Enabled = false };
@@ -65,7 +68,7 @@ namespace SupplierBom.UI
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, compact ? 110 : 80));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, compact ? 130 : 90));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             heading.Font = new Font(Font, FontStyle.Bold);
             heading.Text = "Open een samenstelling en vernieuw de stuklijst.";
@@ -86,6 +89,7 @@ namespace SupplierBom.UI
             tools.Controls.Add(refresh);
             tools.Controls.Add(options);
             tools.Controls.Add(fillProperties);
+            tools.Controls.Add(prices);
             tools.Controls.Add(update);
             filters.Controls.Add(tools, 0, 0);
             var supplierFilter = new TableLayoutPanel
@@ -135,6 +139,7 @@ namespace SupplierBom.UI
                 AddColumn("Aantal", "Aantal", 7, 60);
                 AddColumn("Omschrijving", "Omschrijving", 28, 240);
                 AddColumn("Leverancier", "Leverancier", 20, 170);
+                AddPriceColumns();
                 AddColumn("Configuratie", "Configuratie", 16, 140);
                 AddColumn("Materiaal", "Materiaal", 14, 140);
                 AddColumn("Bestand", "Bestand", 22, 190);
@@ -146,6 +151,7 @@ namespace SupplierBom.UI
                 AddColumn("Omschrijving", "Omschrijving", 28, 240);
                 AddColumn("Configuratie", "Configuratie", 16, 140);
                 AddColumn("Aantal", "Aantal", 7, 60);
+                AddPriceColumns();
                 AddColumn("Materiaal", "Materiaal", 14, 140);
                 AddColumn("Bestand", "Bestand", 22, 190);
             }
@@ -211,6 +217,38 @@ namespace SupplierBom.UI
                 catch (Exception error) { ShowError(error.Message); }
             };
             fillProperties.Click += delegate { FillPropertiesClicked(); };
+            prices.Click += delegate { RequestPrices(true); };
+            pricesChanged = () =>
+            {
+                // Komt van een achtergrondthread; bundelen zodat het raster niet bij elk artikel opnieuw opbouwt.
+                if (shutdown || IsDisposed || !IsHandleCreated || priceRefreshQueued) return;
+                priceRefreshQueued = true;
+                try
+                {
+                    BeginInvoke((Action)(async () =>
+                    {
+                        await System.Threading.Tasks.Task.Delay(400);
+                        priceRefreshQueued = false;
+                        if (shutdown || IsDisposed || busy || snapshot == null) return;
+                        BomPricing.Apply(snapshot.Rows, PriceService.Lookup);
+                        int top = grid.FirstDisplayedScrollingRowIndex;
+                        int current = grid.CurrentCell?.RowIndex ?? -1;
+                        int column = grid.FirstDisplayedScrollingColumnIndex;
+                        ShowSelection();
+                        try
+                        {
+                            if (current >= 0 && current < grid.Rows.Count)
+                                grid.CurrentCell = grid.Rows[current].Cells.Cast<DataGridViewCell>().First(c => c.Visible);
+                            if (top >= 0 && top < grid.Rows.Count) grid.FirstDisplayedScrollingRowIndex = top;
+                            if (column >= 0 && column < grid.Columns.Count && grid.Columns[column].Visible)
+                                grid.FirstDisplayedScrollingColumnIndex = column;
+                        }
+                        catch (InvalidOperationException) { }
+                    }));
+                }
+                catch (InvalidOperationException) { priceRefreshQueued = false; }
+            };
+            PriceService.Changed += pricesChanged;
             copy.Click += delegate { CopyClicked(); };
             // Dubbelklik zelf herkennen: in de Task Pane (een geleend SOLIDWORKS-venster)
             // komt een echte dubbelklik niet altijd bij het raster aan.
@@ -332,6 +370,7 @@ namespace SupplierBom.UI
         {
             if (disposing)
             {
+                PriceService.Changed -= pricesChanged;
                 shutdown = true;
                 exportCancellation?.Cancel();
             }
@@ -380,6 +419,43 @@ namespace SupplierBom.UI
             catch (Exception error) { ShowError(error.Message); }
         }
 
+        private void AddPriceColumns()
+        {
+            AddColumn("Stukprijs", "Stukprijs", 9, 80);
+            AddColumn("Totaal", "Totaal", 9, 85);
+            grid.Columns["Stukprijs"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.TopRight;
+            grid.Columns["Totaal"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.TopRight;
+        }
+
+        // Vraagt prijzen op de achtergrond aan voor de huidige stuklijst. force = ook geldige prijzen opnieuw ophalen.
+        private void RequestPrices(bool force)
+        {
+            try
+            {
+                if (!settings.Prices.Enabled)
+                {
+                    if (force) ShowError("Prijzen staan uit. Zet ze aan bij Instellingen > Prijzen.");
+                    return;
+                }
+                if (snapshot == null)
+                {
+                    if (force) ShowError("Open een samenstelling en vernieuw eerst de stuklijst.");
+                    return;
+                }
+                var items = snapshot.Rows.Where(r => !r.HasProblem && r.PartNumber.Length > 0 && r.Supplier.Length > 0)
+                    .Select(r => Tuple.Create(r.Supplier, r.PartNumber)).ToList();
+                if (force && WebSource.Parse(settings.Prices.WebSources).Count == 0 && settings.Prices.PriceList.Length == 0)
+                {
+                    ShowError("Er is nog geen prijsbron. Vul bij Instellingen > Leveranciers per leverancier een website in, " +
+                        "of kies een eigen prijslijst bij Instellingen > Prijzen.");
+                    return;
+                }
+                PriceService.Request(items, force);
+                if (force) status.Text = "Prijzen worden op de achtergrond opgehaald...";
+            }
+            catch (Exception error) { ShowError(error.Message); }
+        }
+
         private void AddColumn(string name, string property, float weight, int width)
         {
             grid.Columns.Add(new DataGridViewTextBoxColumn
@@ -404,7 +480,9 @@ namespace SupplierBom.UI
             for (int i = 0; i < ordered.Length; i++)
                 grid.Columns[ordered[i]].DisplayIndex = i + 1;
             foreach (DataGridViewColumn column in grid.Columns)
-                if (column.Name != "Positie") column.Visible = settings.DisplayColumns.Contains(column.Name);
+                if (column.Name != "Positie") column.Visible = settings.DisplayColumns.Contains(column.Name) &&
+                    (settings.Prices.Enabled || !AppSettings.PriceColumns.Contains(column.Name));
+            prices.Visible = settings.Prices.Enabled;
         }
 
         private void RefreshSafely()
@@ -428,6 +506,7 @@ namespace SupplierBom.UI
                 settings = SettingsStore.Load();
                 ApplyColumnSettings();
                 var fresh = new SwBomReader(application).Read(settings.Bom);
+                BomPricing.Apply(fresh.Rows, PriceService.Lookup);
                 snapshot = fresh;
                 heading.Text = fresh.AssemblyName + "   |   Configuratie: " + fresh.Configuration +
                     "\nBOM-type: " + BomOptions.TypeLabel(fresh.Type);
@@ -444,6 +523,7 @@ namespace SupplierBom.UI
                 export.Enabled = !busy && fresh.Rows.Count > 0;
                 copy.Enabled = openFile.Enabled = fresh.Rows.Count > 0;
                 ShowSelection();
+                RequestPrices(false);   // ontbrekende of verouderde prijzen op de achtergrond
             }
             finally { UseWaitCursor = false; }
         }
@@ -465,7 +545,10 @@ namespace SupplierBom.UI
                 Leverancier = row.HasProblem ? "⚠ Niet uitgelezen" : BomRow.SupplierLabel(row.Supplier),
                 Artikelnummer = row.PartNumber,
                 Omschrijving = row.Description + (selected.Contains(row) ? "" : " (structuur)"), Configuratie = row.Configuration,
-                Aantal = selected.Contains(row) ? (long?)row.Quantity : null, Materiaal = row.Material, Bestand = row.FileName
+                Aantal = selected.Contains(row) ? (long?)row.Quantity : null, Materiaal = row.Material, Bestand = row.FileName,
+                Stukprijs = row.UnitPrice.HasValue ? PriceText.Format(row.UnitPrice, row.PriceCurrency)
+                    : row.PriceInfo.Length > 0 ? "–" : "",
+                Totaal = selected.Contains(row) ? PriceText.Format(row.LineTotal, row.PriceCurrency) : ""
             }).ToList();
             for (int i = 0; i < displayed.Count && i < grid.Rows.Count; i++)
             {
@@ -500,6 +583,13 @@ namespace SupplierBom.UI
                 foreach (DataGridViewCell cell in grid.Rows[i].Cells)
                     cell.ToolTipText = context
                         ? "Bovenliggende assembly als structuur. Niet opgenomen in de leveranciersselectie of export." : "";
+                if (!context)
+                {
+                    string info = displayed[i].PriceInfo.Length > 0 ? displayed[i].PriceInfo
+                        : "Nog geen prijs. Vul bij Instellingen > Leveranciers een website in en klik Prijzen bijwerken.";
+                    grid.Rows[i].Cells["Stukprijs"].ToolTipText = info;
+                    grid.Rows[i].Cells["Totaal"].ToolTipText = info;
+                }
             }
             if (!busy)
             {
@@ -508,6 +598,15 @@ namespace SupplierBom.UI
                     ? counted.Count + " geselecteerde regels. Aantal = totaal in de hoofdsamenstelling. Grijs = structuur, niet geëxporteerd."
                     : counted.Count + " unieke artikelen · " + counted.Sum(r => r.Quantity) +
                         " stuks. Elke export maakt een nieuw Google Sheets-bestand.");
+                if (snapshot != null && settings.Prices.Enabled)
+                {
+                    int missing;
+                    decimal total = BomPricing.Total(selection, snapshot.Type == BomType.Indented, out missing);
+                    if (total > 0 || PriceService.Busy)
+                        status.Text += "\nTotaalprijs: " + PriceText.Format(total, "EUR") +
+                            (missing > 0 ? " (" + missing + " artikelen zonder prijs)" : "");
+                    if (PriceService.Busy && PriceService.Progress.Length > 0) status.Text += "\n" + PriceService.Progress;
+                }
                 if (snapshot != null && snapshot.ProblemCount > 0)
                     status.Text += "\n⚠ " + snapshot.ProblemCount + " componenten konden niet worden uitgelezen (rood, wijs aan voor de reden).";
                 if (snapshot != null && snapshot.MismatchCount > 0)
@@ -592,7 +691,8 @@ namespace SupplierBom.UI
             {
                 string key = (supplier.SelectedItem as SupplierOption)?.Key;
                 var rows = SelectedRows(key).Where(r => !r.HasProblem).ToList();
-                var columns = settings.DisplayColumns.ToList();
+                var columns = settings.DisplayColumns
+                    .Where(c => settings.Prices.Enabled || !AppSettings.PriceColumns.Contains(c)).ToList();
                 if (snapshot.Type == BomType.Indented) columns.Insert(0, "Positie");
                 var text = new System.Text.StringBuilder();
                 text.AppendLine(string.Join("\t", columns));
@@ -617,6 +717,8 @@ namespace SupplierBom.UI
                 case "Configuratie": value = row.Configuration; break;
                 case "Materiaal": value = row.Material; break;
                 case "Bestand": value = row.FileName; break;
+                case "Stukprijs": value = PriceText.Format(row.UnitPrice, row.PriceCurrency); break;
+                case "Totaal": value = PriceText.Format(row.LineTotal, row.PriceCurrency); break;
                 default: value = ""; break;
             }
             // Tabs en regeleinden zouden de kolommen verschuiven.
@@ -756,7 +858,7 @@ namespace SupplierBom.UI
 
         private void SetBusy(bool value)
         {
-            fillProperties.Enabled = !value;
+            fillProperties.Enabled = prices.Enabled = !value;
             refresh.Enabled = options.Enabled = supplier.Enabled = bomType.Enabled = !value;
             export.Enabled = !value && snapshot != null && snapshot.Rows.Count > 0;
             cancelExport.Enabled = value;

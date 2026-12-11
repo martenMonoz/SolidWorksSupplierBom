@@ -16,6 +16,7 @@ namespace SupplierBom.Core
         {
             var rows = selection.ToList();
             bool indented = snapshot.Type == BomType.Indented;
+            bool priced = rows.Any(r => r.UnitPrice.HasValue);
             if (rows.Count == 0) throw new InvalidOperationException("De selectie bevat geen artikelen.");
             var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Overzicht" };
             var sheets = new List<object>();
@@ -27,6 +28,7 @@ namespace SupplierBom.Core
                 new object[] { "BOM-type", BomOptions.TypeLabel(snapshot.Type) },
                 new object[] { "Eenheid", indented ? "Aantal per regel = totaal in de hoofdsamenstelling; regels van verschillende niveaus niet optellen" : "Componentinstanties (stuks)" },
                 new object[] { "Leverancier", indented ? "Regels" : "Unieke artikelen", indented ? "Totaal onderdelen (exclusief assemblies)" : "Totaal stuks" }
+                    .Concat(priced ? new object[] { "Totaalprijs (bekende prijzen)" } : new object[0]).ToArray()
             };
             int sheetId = 1;
             foreach (var group in rows.GroupBy(r => r.Supplier ?? "", StringComparer.OrdinalIgnoreCase)
@@ -36,16 +38,25 @@ namespace SupplierBom.Core
                 string tabName = UniqueTitle(supplier, usedNames);
                 var header = new List<object> { "Leverancier", "Artikelnummer", "Omschrijving", "Configuratie", "Aantal", "Materiaal", "Bestand" };
                 if (indented) header.AddRange(new object[] { "Positie", "Bovenliggende positie", "Niveau" });
+                if (priced) header.AddRange(new object[] { "Stukprijs", "Totaal", "Valuta", "Prijsbron" });
                 var values = new List<object[]> { header.ToArray() };
                 foreach (var row in group)
                 {
                     var cells = new List<object> { BomRow.SupplierLabel(row.Supplier), row.PartNumber,
                         row.Description, row.Configuration, row.Quantity, row.Material, row.FileName };
                     if (indented) cells.AddRange(new object[] { row.ItemNumber, row.ParentItemNumber, row.Level });
+                    if (priced)
+                        cells.AddRange(row.UnitPrice.HasValue
+                            ? new object[] { row.UnitPrice.Value, row.LineTotal.Value, row.PriceCurrency, row.PriceInfo }
+                            : new object[] { "", "", "", row.PriceInfo });
                     values.Add(cells.ToArray());
                 }
                 sheets.Add(Sheet(sheetId++, tabName, values, 1, 0));
-                overview.Add(new object[] { supplier, group.Count(), group.Where(r => !indented || !r.IsAssembly).Sum(r => r.Quantity) });
+                int missing;
+                decimal total = BomPricing.Total(group, indented, out missing);
+                overview.Add(priced
+                    ? new object[] { supplier, group.Count(), group.Where(r => !indented || !r.IsAssembly).Sum(r => r.Quantity), total }
+                    : new object[] { supplier, group.Count(), group.Where(r => !indented || !r.IsAssembly).Sum(r => r.Quantity) });
             }
             sheets.Insert(0, Sheet(0, "Overzicht", overview, 6, 5));
             string title = "Stuklijst - " + snapshot.AssemblyName + " - " +
@@ -125,7 +136,7 @@ namespace SupplierBom.Core
         private static object Cell(object value, bool header)
         {
             // Explicit stringValue preserves leading zeroes and prevents formula execution.
-            object entered = value is int || value is long
+            object entered = value is int || value is long || value is decimal
                 ? (object)new { numberValue = Convert.ToDouble(value, CultureInfo.InvariantCulture) }
                 : new { stringValue = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "" };
             var format = new Dictionary<string, object>

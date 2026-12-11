@@ -10,10 +10,26 @@ namespace SupplierBom.Infrastructure
     public sealed class AppSettings
     {
         public static readonly string[] DefaultColumns =
-            { "Artikelnummer", "Aantal", "Omschrijving", "Leverancier", "Configuratie", "Materiaal", "Bestand" };
+            { "Artikelnummer", "Aantal", "Omschrijving", "Leverancier", "Stukprijs", "Totaal", "Configuratie", "Materiaal", "Bestand" };
+        public static readonly string[] PriceColumns = { "Stukprijs", "Totaal" };
         public BomOptions Bom { get; set; } = new BomOptions();
         public string GoogleClientFile { get; set; } = "";
         public string[] DisplayColumns { get; set; } = (string[])DefaultColumns.Clone();
+        public PriceOptions Prices { get; set; } = new PriceOptions();
+        // false in instellingen van vóór 0.11.0: dan worden de prijskolommen eenmalig zichtbaar gemaakt.
+        public bool PriceColumnsAdded { get; set; }
+
+        public void Migrate()
+        {
+            if (Prices == null) Prices = new PriceOptions();
+            if (PriceColumnsAdded || DisplayColumns == null) { PriceColumnsAdded = true; return; }
+            var columns = DisplayColumns.ToList();
+            int after = columns.IndexOf("Leverancier");
+            foreach (string name in PriceColumns.Reverse())
+                if (!columns.Contains(name)) columns.Insert(after >= 0 ? after + 1 : columns.Count, name);
+            DisplayColumns = columns.ToArray();
+            PriceColumnsAdded = true;
+        }
 
         public void ValidateDisplayColumns()
         {
@@ -36,13 +52,18 @@ namespace SupplierBom.Infrastructure
             var settings = new JavaScriptSerializer().Deserialize<AppSettings>(File.ReadAllText(path, Encoding.UTF8));
             if (settings == null || settings.Bom == null)
                 throw new InvalidOperationException("De instellingen zijn beschadigd: " + path);
+            settings.Migrate();
             settings.ValidateDisplayColumns();
+            try { settings.Prices.Validate(); }
+            catch { settings.Prices.WebSources = new string[0]; }   // een kapotte prijsbron mag het laden niet blokkeren
             settings.Bom.Validate();
             return settings;
         }
 
         public static void Save(AppSettings settings)
         {
+            settings.Migrate();
+            settings.Prices.Validate();
             settings.Bom.Validate();
             settings.ValidateDisplayColumns();
             Directory.CreateDirectory(DirectoryPath);

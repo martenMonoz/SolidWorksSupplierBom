@@ -97,6 +97,11 @@ namespace SupplierBom.Core
         // Niet leeg = dit component kon niet (volledig) worden uitgelezen.
         public string Problem { get; set; } = "";
         public bool HasProblem => !string.IsNullOrEmpty(Problem);
+        // Stukprijs uit de prijzencache; leeg als er (nog) geen prijs bekend is.
+        public decimal? UnitPrice { get; set; }
+        public string PriceCurrency { get; set; } = "";
+        public string PriceInfo { get; set; } = "";
+        public decimal? LineTotal => UnitPrice.HasValue ? UnitPrice.Value * Quantity : (decimal?)null;
 
         public static string SupplierLabel(string supplier)
         {

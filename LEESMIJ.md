@@ -1,6 +1,6 @@
 # SOLIDWORKS 2024: stuklijst per leverancier
 
-Versie 0.10.1 — C#-broncode voor een SOLIDWORKS 2024-add-in op Windows x64, met Top-level only, Parts only en Indented, instelbare kolommen, automatisch invullen van leverancier en artikelnummer vanuit de bestandsnaam, Monoz Task Pane-icoon, Google Sheets-export en een Task Pane-tab met vergelijkingen (Equations).
+Versie 0.11.0 — C#-broncode voor een SOLIDWORKS 2024-add-in op Windows x64, met Top-level only, Parts only en Indented, instelbare kolommen, automatisch invullen van leverancier en artikelnummer vanuit de bestandsnaam, Monoz Task Pane-icoon, Google Sheets-export, prijzen van onderdelen uit webshops of een eigen prijslijst, en een Task Pane-tab met vergelijkingen (Equations).
 
 **Snel installeren:** pak de ZIP uit en dubbelklik op **INSTALLEREN.cmd**. Dat bouwt, test, installeert en zet automatisch laden aan. Zie **SNELSTART-2024.md**. De handmatige route hieronder blijft beschikbaar.
 
@@ -146,6 +146,16 @@ Kies een van de drie BOM-types zoals beschreven bij **BOM-type kiezen**. De leve
 Onderdrukte componenten en **Exclude from BOM** worden overgeslagen, inclusief hun onderliggende tak. Envelope-componenten tellen alleen mee als je dat inschakelt. Verborgen maar geladen onderdelen tellen wel mee.
 
 De telling betreft **componentinstanties in stuks**. Dit is een eigen leveranciersstuklijst op basis van de samenstellingsstructuur. Tekening-BOM-opmaak, Hide/Promote-instellingen van bestaande BOM-tabellen, alternatieve BOM-eenheden, laslijsten, plaatwerklengtes, PDM-gegevens en component-specifieke leveranciersoverrides worden niet verwerkt.
+
+## Nieuw in 0.11.0
+
+- **Prijzen in de stuklijst.** Twee nieuwe kolommen: **Stukprijs** en **Totaal** (stukprijs × aantal). Onder de lijst staat de **Totaalprijs** van de selectie, met het aantal artikelen zonder prijs. Bij Indented tellen alleen onderdelen mee, zodat een assembly en haar onderdelen niet dubbel tellen. Wijs een prijs aan voor de bron, de datum en de link.
+- **Website per leverancier.** Bij **Instellingen > Leveranciers** heeft de lijst nu een kolom **Website voor prijzen**. Vul de webshop in, bijvoorbeeld `www.shop.nl`. De plugin zoekt daar op het artikelnummer (via de gangbare zoekadressen van Shopify, Lightspeed, Magento, WooCommerce en dergelijke), opent zo nodig het gevonden product en leest de prijs uit de standaard productgegevens van de pagina (schema.org, die webshops voor Google publiceren). Alleen een product waarvan het artikelnummer overeenkomt wordt gebruikt.
+- Werkt zoeken op een site niet (bijvoorbeeld omdat de site zoekresultaten met JavaScript laadt), vul dan een zoek- of productlink in met `{artikelnummer}`, zoals `https://www.shop.nl/zoeken?q={artikelnummer}`. De reden staat in de tooltip van de prijs.
+- **Eigen prijslijst.** Bij **Instellingen > Prijzen** kies je een CSV-bestand of plak je een link naar een als CSV gepubliceerde Google Sheet, met de kolommen `Leverancier;Artikelnummer;Prijs` (optioneel `Valuta` en `Link`). Een prijs uit de prijslijst gaat altijd voor de website.
+- **Bijwerken bij opstarten.** Prijzen worden bewaard in `%LOCALAPPDATA%\SolidWorksSupplierBom\prices.json`. Bij het opstarten van SOLIDWORKS en bij het vernieuwen van de stuklijst worden ontbrekende en verouderde prijzen (standaard ouder dan 7 dagen) op de achtergrond opgehaald; SOLIDWORKS en de stuklijst wachten daar nooit op. **Prijzen bijwerken** haalt alle prijzen van de stuklijst direct opnieuw op. De plugin vraagt hooguit één pagina per seconde per website.
+- De Google Sheets-export krijgt kolommen Stukprijs, Totaal, Valuta en Prijsbron, en een totaalprijs per leverancier in het overzicht, zodra er prijzen bekend zijn. Kopiëren neemt de prijskolommen mee.
+- Uitzetten of de geldigheid aanpassen: **Instellingen > Prijzen**. De prijzen zijn zoals de website ze toont (meestal inclusief btw, zonder jouw inkoopkorting).
 
 ## Nieuw in 0.10.1
 

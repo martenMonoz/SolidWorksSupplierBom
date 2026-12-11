@@ -386,6 +386,114 @@ internal static class Program
                 EquationText.Compose(EquationText.Quote("verlenging"), EquationText.NormalizeExpression("=(\"length\"/2)-50", known), "-"));
             Equal(1, EquationText.UnknownReferences("\"Onbekend\" + \"length\" + \"D2@Schets1\"", known).Count);
         });
+        Run("Price amounts in Dutch and English notation are read", () =>
+        {
+            decimal v;
+            Equal(true, PriceText.TryParseAmount("€ 1.234,56", out v)); Equal(1234.56m, v);
+            Equal(true, PriceText.TryParseAmount("1,234.56", out v)); Equal(1234.56m, v);
+            Equal(true, PriceText.TryParseAmount("12,50", out v)); Equal(12.50m, v);
+            Equal(true, PriceText.TryParseAmount("12.5", out v)); Equal(12.5m, v);
+            Equal(true, PriceText.TryParseAmount("7", out v)); Equal(7m, v);
+            Equal(false, PriceText.TryParseAmount("op aanvraag", out v));
+        });
+        Run("A supplier website becomes search links; a link with {artikelnummer} is used as is", () =>
+        {
+            var sources = WebSource.Parse(new[] { "Blum = www.shop.nl", "Hettich = https://h.nl/zoek?q={artikelnummer}&x=1" });
+            var blum = WebSource.Find(sources, "blum");
+            Equal("www.shop.nl", blum.Host);
+            var urls = blum.SearchUrls("71B 3550", null).ToList();
+            Equal("https://www.shop.nl/search?q=71B%203550", urls[0]);
+            Equal(WebSource.SearchPatterns.Length, urls.Count);
+            Equal("https://www.shop.nl/catalogsearch/result/?q=71B%203550",
+                blum.SearchUrls("71B 3550", "catalogsearch/result/?q={artikelnummer}").First());
+            var hettich = WebSource.Find(sources, "Hettich");
+            Equal("https://h.nl/zoek?q=9.071&x=1", hettich.SearchUrls("9.071", null).Single());
+            Throws(() => WebSource.Parse(new[] { "Blum = geen site" }));
+            Throws(() => WebSource.Parse(new[] { "Blum = a.nl", "blum = b.nl" }));
+        });
+        Run("JSON-LD product price is read from a product page", () =>
+        {
+            string html = "<html><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Product\"," +
+                "\"name\":\"Scharnier\",\"sku\":\"71B3550\",\"offers\":{\"@type\":\"Offer\",\"price\":\"4.95\",\"priceCurrency\":\"EUR\"}}</script></html>";
+            var result = PricePage.Parse(html, "71B3550", false);
+            Equal(4.95m, result.Price);
+            Equal("EUR", result.Currency);
+        });
+        Run("A search page only yields the product whose sku matches", () =>
+        {
+            string html = "<script type='application/ld+json'>[{\"@type\":\"Product\",\"sku\":\"71B3590\",\"offers\":{\"price\":3.10}}," +
+                "{\"@type\":\"Product\",\"sku\":\"71B-3550\",\"offers\":[{\"@type\":\"Offer\",\"price\":4.95}]}]</script>";
+            Equal(4.95m, PricePage.Parse(html, "71B3550", true).Price);
+            Equal(null, PricePage.Parse(html, "99999", true));
+            string single = "<script type='application/ld+json'>{\"@type\":\"Product\",\"sku\":\"X1\",\"offers\":{\"price\":3}}</script>";
+            Equal(null, PricePage.Parse(single, "71B3550", true));
+            Equal(3m, PricePage.Parse(single, "71B3550", false).Price);
+        });
+        Run("Meta price is used only on a product page", () =>
+        {
+            string html = "<meta property=\"product:price:amount\" content=\"12,50\"><meta property=\"product:price:currency\" content=\"EUR\">";
+            Equal(12.50m, PricePage.Parse(html, "A1", false).Price);
+            Equal(null, PricePage.Parse(html, "A1", true));
+        });
+        Run("Product links on a search page are found by article number", () =>
+        {
+            string html = "<a href=\"/scharnier-71b3550.html\">Scharnier</a><a href=\"/search?q=71B3550&page=2\">volgende</a>" +
+                "<a href=\"https://elders.nl/71b3550\">extern</a><a href=\"/p/123\">Blum 71B 3550 scharnier</a><a href=\"/p/999\">iets anders</a>";
+            var links = PricePage.ProductLinks(html, new Uri("https://www.shop.nl/search?q=71B3550"), "71B3550", 5);
+            Equal(2, links.Count);
+            Equal("https://www.shop.nl/scharnier-71b3550.html", links[0]);
+            Equal("https://www.shop.nl/p/123", links[1]);
+        });
+        Run("Own price list CSV with header, quotes and comma decimals", () =>
+        {
+            var now = new DateTime(2026, 12, 11, 12, 0, 0, DateTimeKind.Utc);
+            var list = PriceList.Parse("Artikelnummer;Leverancier;Prijs;Valuta\n71B3550;Blum;\"4,95\";EUR\n;Blum;1\nX;Hettich;n.v.t.\n", now);
+            Equal(1, list.Count);
+            Equal("Blum", list[0].Supplier);
+            Equal(4.95m, list[0].Price);
+            Equal(true, list[0].FromPriceList);
+            var plain = PriceList.Parse("Hettich,9.071.234,\"1,234.50\"", now);
+            Equal(1234.50m, plain.Single().Price);
+        });
+        Run("Prices are stale after the chosen days; missing prices are retried after a day", () =>
+        {
+            var now = new DateTime(2026, 12, 11, 12, 0, 0, DateTimeKind.Utc);
+            var found = new PriceEntry { Price = 1, CheckedAt = now.AddDays(-3) };
+            Equal(false, found.IsStale(now, 7));
+            Equal(true, found.IsStale(now, 2));
+            Equal(true, new PriceEntry { CheckedAt = now.AddHours(-25) }.IsStale(now, 7));
+        });
+        Run("Prices fill rows and totals skip assemblies in Indented", () =>
+        {
+            var part = Row("Blum", "71B3550");
+            var assembly = Row("Blum", "KAST");
+            assembly.IsAssembly = true;
+            assembly.Quantity = 1;
+            var unknown = Row("Blum", "ONBEKEND");
+            BomPricing.Apply(new[] { part, assembly, unknown }, (s, a) =>
+                a == "ONBEKEND" ? null : new PriceEntry { Supplier = s, PartNumber = a, Price = a == "KAST" ? 100m : 2.5m, Source = "x" });
+            Equal(7.5m, part.LineTotal.Value);
+            int missing;
+            Equal(7.5m, BomPricing.Total(new[] { part, assembly, unknown }, true, out missing));
+            Equal(1, missing);
+            Equal(107.5m, BomPricing.Total(new[] { part, assembly, unknown }, false, out missing));
+            Equal("€ 1.234,50", PriceText.Format(1234.5m, "EUR"));
+        });
+        Run("Google export adds price columns only when prices are known", () =>
+        {
+            var row = Row("Blum", "71B3550");
+            var plain = SheetsPayload.Build(Snapshot(row), new[] { row });
+            Equal(false, plain.Contains("Stukprijs"));
+            row.UnitPrice = 2.5m;
+            row.PriceCurrency = "EUR";
+            var payload = new JavaScriptSerializer().DeserializeObject(SheetsPayload.Build(Snapshot(row), new[] { row }))
+                as Dictionary<string, object>;
+            var sheet = (Dictionary<string, object>)((object[])payload["sheets"])[1];
+            var data = (Dictionary<string, object>)((object[])sheet["data"])[0];
+            var values = (object[])((Dictionary<string, object>)((object[])data["rowData"])[1])["values"];
+            var total = (Dictionary<string, object>)((Dictionary<string, object>)values[8])["userEnteredValue"];
+            Equal(7.5, Convert.ToDouble(total["numberValue"]));
+        });
         Console.WriteLine(tests + " tests; " + failures + " failed.");
         return failures == 0 ? 0 : 1;
     }

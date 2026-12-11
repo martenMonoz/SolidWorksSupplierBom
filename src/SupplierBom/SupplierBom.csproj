@@ -50,8 +50,10 @@
     <Compile Include="Core\FileNameRule.cs" />
     <Compile Include="Core\VersionCheck.cs" />
     <Compile Include="Core\EquationText.cs" />
+    <Compile Include="Core\Prices.cs" />
     <Compile Include="Infrastructure\UpdateChecker.cs" />
     <Compile Include="Infrastructure\Settings.cs" />
+    <Compile Include="Infrastructure\PriceService.cs" />
     <Compile Include="Infrastructure\TaskPaneIcons.cs" />
     <Compile Include="Infrastructure\GoogleOAuth.cs" />
     <Compile Include="Infrastructure\GoogleSheetsExporter.cs" />

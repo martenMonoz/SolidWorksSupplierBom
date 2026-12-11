@@ -104,6 +104,9 @@ namespace SupplierBom
                         "\nOpen Tools > Stuklijst per leverancier > Vergelijkingen tonen om opnieuw te proberen.",
                         "Vergelijkingen", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
+                // Prijzen op de achtergrond bijwerken; SOLIDWORKS wacht hier niet op.
+                try { PriceService.RefreshOnStartup(); }
+                catch { }
                 return true;
             }
             catch (Exception error)
